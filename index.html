@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LOW-GEAR — Pajero Off-Road Graybox</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay">
+      <div class="loader-card">
+        <div class="loader-tag">STEP 01 // GRAYBOX + DRIVING</div>
+        <h1>LOW-GEAR</h1>
+        <p id="loading-status">Initializing physics &amp; loading Pajero 4WD...</p>
+        <div class="loader-bar"><div id="loading-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Controls Legend -->
+    <div id="hud-top-left" class="hud-panel">
+      <div class="hud-title">LOW-GEAR <span class="badge">GRAYBOX</span></div>
+      <div class="controls-list">
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> Drive &amp; Steer</div>
+        <div><kbd>Space</kbd> Handbrake &nbsp;&bull;&nbsp; <kbd>L</kbd> Transfer Case (4H / 4L)</div>
+        <div><kbd>C</kbd> Camera (<span id="cam-mode-label">Chase</span>) &nbsp;&bull;&nbsp; <kbd>Drag</kbd> Look</div>
+        <div><kbd>R</kbd> Recover Flip &nbsp;&bull;&nbsp; <kbd>0</kbd> Respawn Pad</div>
+        <div><kbd>G</kbd> Toggle Tuning GUI &nbsp;&bull;&nbsp; <kbd>U</kbd> Load Heightmap PNG</div>
+      </div>
+    </div>
+
+    <!-- Telemetry & Live 4-Corner Suspension Travel -->
+    <div id="hud-bottom" class="hud-bottom-wrap">
+      <div class="hud-panel telemetry-card">
+        <div class="speed-block">
+          <span id="hud-speed">0</span>
+          <span class="unit">KM/H</span>
+        </div>
+        <div class="gear-col">
+          <div id="hud-range" class="range-pill mode-4h">4H</div>
+          <div id="hud-gear" class="gear-pill">N</div>
+        </div>
+        <div class="susp-diagram" title="Live 4-wheel suspension compression">
+          <div class="susp-label">SUSPENSION</div>
+          <div class="susp-grid">
+            <div class="susp-wheel">
+              <span>FL</span>
+              <div class="susp-track"><div id="susp-fl" class="susp-bar"></div></div>
+            </div>
+            <div class="susp-wheel">
+              <span>FR</span>
+              <div class="susp-track"><div id="susp-fr" class="susp-bar"></div></div>
+            </div>
+            <div class="susp-wheel">
+              <span>RL</span>
+              <div class="susp-track"><div id="susp-rl" class="susp-bar"></div></div>
+            </div>
+            <div class="susp-wheel">
+              <span>RR</span>
+              <div class="susp-track"><div id="susp-rr" class="susp-bar"></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="meta-col">
+          <div>PITCH <strong id="hud-pitch">0&deg;</strong></div>
+          <div>ROLL <strong id="hud-roll">0&deg;</strong></div>
+          <div>ZONE <strong id="hud-zone">Spawn Pad</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <input id="heightmap-file-input" type="file" accept="image/*" hidden />
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,304 @@
+:root {
+  --bg-panel: rgba(16, 18, 22, 0.78);
+  --border-panel: rgba(255, 255, 255, 0.12);
+  --accent: #e06c3a;
+  --accent-low: #f0b429;
+  --text-main: #f1f3f5;
+  --text-muted: #9aa2ad;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1a1d22;
+  color: var(--text-main);
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Loading Overlay */
+#loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at center, #252930 0%, #14161a 100%);
+  transition: opacity 0.4s ease, visibility 0.4s ease;
+}
+
+#loading-overlay.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.loader-card {
+  width: min(380px, 88vw);
+  padding: 28px 30px;
+  border-radius: 12px;
+  background: rgba(12, 14, 18, 0.85);
+  border: 1px solid var(--border-panel);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+
+.loader-tag {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.loader-card h1 {
+  font-size: 28px;
+  letter-spacing: 0.06em;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+
+#loading-status {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-bottom: 16px;
+}
+
+.loader-bar {
+  width: 100%;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+#loading-fill {
+  width: 20%;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+/* HUD Panels */
+.hud-panel {
+  background: var(--bg-panel);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-panel);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
+#hud-top-left {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  z-index: 10;
+  padding: 12px 15px;
+  font-size: 12px;
+  line-height: 1.75;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.hud-title {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-main);
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.badge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(224, 108, 58, 0.22);
+  border: 1px solid rgba(224, 108, 58, 0.5);
+  color: #f3956b;
+  letter-spacing: 0.08em;
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  margin-right: 2px;
+}
+
+#cam-mode-label {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+/* Bottom Telemetry */
+.hud-bottom-wrap {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.telemetry-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 18px;
+}
+
+.speed-block {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 96px;
+}
+
+#hud-speed {
+  font-size: 36px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.speed-block .unit {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  letter-spacing: 0.06em;
+}
+
+.gear-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+}
+
+.range-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.06em;
+}
+
+.range-pill.mode-4h {
+  background: rgba(82, 168, 236, 0.2);
+  border: 1px solid rgba(82, 168, 236, 0.55);
+  color: #7cc4fa;
+}
+
+.range-pill.mode-4l {
+  background: rgba(240, 180, 41, 0.24);
+  border: 1px solid rgba(240, 180, 41, 0.65);
+  color: var(--accent-low);
+}
+
+.gear-pill {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+/* 4-Wheel Suspension Meter */
+.susp-diagram {
+  border-left: 1px solid var(--border-panel);
+  border-right: 1px solid var(--border-panel);
+  padding: 0 14px;
+}
+
+.susp-label {
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.susp-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.susp-wheel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.susp-wheel span {
+  font-size: 9px;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.susp-track {
+  width: 8px;
+  height: 30px;
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 3px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.susp-bar {
+  width: 100%;
+  height: 35%;
+  background: #4ade80;
+  transition: height 0.04s linear, background-color 0.08s linear;
+}
+
+.meta-col {
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 118px;
+}
+
+.meta-col strong {
+  color: var(--text-main);
+  font-weight: 700;
+}
+
+/* Keep lil-gui crisp in top-right */
+.lil-gui.root {
+  top: 14px !important;
+  right: 14px !important;
+  --background-color: rgba(16, 18, 22, 0.88);
+  --title-background-color: rgba(28, 32, 39, 0.95);
+  --widget-color: rgba(255, 255, 255, 0.1);
+  --hover-color: rgba(255, 255, 255, 0.16);
+  --focus-color: rgba(255, 255, 255, 0.22);
+  --number-color: #f3956b;
+  --string-color: #7cc4fa;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
