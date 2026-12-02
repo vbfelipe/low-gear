@@ -12,75 +12,202 @@
     <!-- Loading Overlay -->
     <div id="loading-overlay">
       <div class="loader-card">
-        <div class="loader-tag">STEP 03 // TREES, BOULDERS &amp; 3D GRASS</div>
         <h1>LOW-GEAR</h1>
         <p id="loading-status">Loading orchard sky, Rolling Hills &amp; Pajero 4WD...</p>
         <div class="loader-bar"><div id="loading-fill"></div></div>
       </div>
     </div>
 
-    <!-- Controls Legend -->
-    <div id="hud-top-left" class="hud-panel">
-      <div class="hud-title">
-        LOW-GEAR <span class="badge">ROLLING HILLS</span>
-        <span id="hud-fps" style="margin-left:auto;font-size:11px;color:#86efac;font-weight:700">60 FPS</span>
+    <!-- Subtle Audio Autoplay Unlock Prompt (disappears permanently after first click/key) -->
+    <div id="sound-unlock-badge">
+      <span class="sound-dot"></span> Click or press any key for engine &amp; sound
+    </div>
+
+    <!-- Minimal ESC hint (ultra-subtle corner whisper) -->
+    <div id="esc-whisper"><kbd>ESC</kbd> Menu</div>
+
+    <!-- IN-GAME BOTTOM HUD ONLY (Forza Horizon-inspired, simple & translucent) -->
+    <div id="in-game-hud">
+      <!-- Bottom-Left: Unified Minimap Widget (Zone & Surface centered directly above the radar) -->
+      <div class="hud-left-cluster">
+        <div class="location-stack">
+          <div id="hud-zone" class="loc-zone">Spawn Clearing</div>
+          <div class="loc-surface-row">
+            <span id="hud-surface-dot" class="surface-dot"></span>
+            <span id="hud-surface" class="loc-surface">Dirt Trail</span>
+          </div>
+        </div>
+        <div class="minimap-wrap">
+          <canvas id="minimap-canvas" width="172" height="172"></canvas>
+        </div>
       </div>
-      <div class="controls-list">
-        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> Drive &amp; Steer</div>
-        <div><kbd>Space</kbd> Handbrake &nbsp;&bull;&nbsp; <kbd>L</kbd> Transfer Case (4H / 4L)</div>
-        <div><kbd>C</kbd> Camera (<span id="cam-mode-label">Chase</span>) &nbsp;&bull;&nbsp; <kbd>Drag</kbd> Look</div>
-        <div><kbd>R</kbd> Recover Flip &nbsp;&bull;&nbsp; <kbd>0</kbd> Respawn Pad</div>
-        <div><kbd>G</kbd> Tuning GUI &nbsp;&bull;&nbsp; <kbd>M</kbd> Sound (<span id="audio-state-label">Standby</span>)</div>
+
+      <!-- Bottom-Right: Forza Translucent Circular Speedometer & RPM Dial -->
+      <div class="hud-right-cluster">
+        <div class="forza-dial">
+          <svg class="dial-svg" viewBox="0 0 220 220" aria-hidden="true">
+            <defs>
+              <radialGradient id="dialGlass" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="rgba(16, 20, 26, 0.22)" />
+                <stop offset="78%" stop-color="rgba(14, 18, 24, 0.38)" />
+                <stop offset="100%" stop-color="rgba(10, 14, 18, 0.56)" />
+              </radialGradient>
+              <linearGradient id="rpmGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88" />
+                <stop offset="75%" stop-color="#f8fafc" stop-opacity="0.96" />
+                <stop offset="100%" stop-color="#f97316" stop-opacity="1" />
+              </linearGradient>
+            </defs>
+
+            <!-- Translucent glass disc -->
+            <circle cx="110" cy="110" r="102" fill="url(#dialGlass)" stroke="rgba(255,255,255,0.22)" stroke-width="1.2" />
+
+            <!-- Track arc (240° sweep from 150° to 390°; radius=88, circumference=552.92 -> 240°=368.61) -->
+            <circle
+              cx="110"
+              cy="110"
+              r="88"
+              fill="none"
+              stroke="rgba(255,255,255,0.14)"
+              stroke-width="6"
+              stroke-dasharray="368.61 552.92"
+              transform="rotate(150 110 110)"
+              stroke-linecap="round"
+            />
+
+            <!-- Redline arc (top ~18% of 240° sweep: 4800..5500 RPM) -->
+            <circle
+              cx="110"
+              cy="110"
+              r="88"
+              fill="none"
+              stroke="rgba(239, 68, 68, 0.65)"
+              stroke-width="6"
+              stroke-dasharray="58 552.92"
+              transform="rotate(352 110 110)"
+              stroke-linecap="round"
+            />
+
+            <!-- Dynamic RPM fill arc -->
+            <circle
+              id="hud-rpm-arc"
+              cx="110"
+              cy="110"
+              r="88"
+              fill="none"
+              stroke="url(#rpmGrad)"
+              stroke-width="6"
+              stroke-dasharray="0 552.92"
+              transform="rotate(150 110 110)"
+              stroke-linecap="round"
+            />
+
+            <!-- Major RPM ticks (0..6k) -->
+            <g class="dial-ticks" stroke="rgba(255,255,255,0.55)" stroke-width="1.5">
+              <line x1="110" y1="26" x2="110" y2="35" transform="rotate(-120 110 110)" />
+              <line x1="110" y1="26" x2="110" y2="35" transform="rotate(-80 110 110)" />
+              <line x1="110" y1="26" x2="110" y2="35" transform="rotate(-40 110 110)" />
+              <line x1="110" y1="26" x2="110" y2="35" transform="rotate(0 110 110)" />
+              <line x1="110" y1="26" x2="110" y2="35" transform="rotate(40 110 110)" />
+              <line x1="110" y1="26" x2="110" y2="35" transform="rotate(80 110 110)" />
+              <line x1="110" y1="26" x2="110" y2="35" transform="rotate(120 110 110)" stroke="#ef4444" />
+            </g>
+
+            <!-- Crisp rotating tachometer needle -->
+            <g id="hud-rpm-needle" transform="rotate(-120 110 110)">
+              <line x1="110" y1="36" x2="110" y2="18" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" />
+            </g>
+          </svg>
+
+          <!-- Dial Inner Readouts -->
+          <div class="dial-overlay">
+            <div class="dial-top-row">
+              <span id="hud-gear" class="dial-gear">N</span>
+              <span id="hud-range" class="dial-range mode-4h">4H</span>
+            </div>
+            <div class="dial-speed-row">
+              <span id="hud-speed" class="dial-speed">0</span>
+              <span class="dial-unit">KM/H</span>
+            </div>
+            <div id="hud-rpm" class="dial-rpm-num">760 RPM</div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <!-- Subtle Audio Autoplay Unlock Prompt -->
-    <div id="sound-unlock-badge" class="hud-panel">
-      <span class="sound-dot"></span> Click or press any key to start engine &amp; sound
-    </div>
+    <!-- FULL-STATE ESC PAUSE MENU OVERLAY -->
+    <div id="pause-overlay" aria-hidden="true">
+      <div class="pause-shell">
+        <div class="pause-menu-col">
+          <div class="pause-eyebrow">ROLLING HILLS &middot; PAUSED</div>
+          <h1 class="pause-title">LOW-GEAR</h1>
 
-    <!-- Telemetry & Live 4-Corner Suspension Travel -->
-    <div id="hud-bottom" class="hud-bottom-wrap">
-      <div class="hud-panel telemetry-card">
-        <div class="speed-rpm-col">
-          <div class="speed-block">
-            <span id="hud-speed">0</span>
-            <span class="unit">KM/H</span>
-          </div>
-          <div class="rpm-row">
-            <div class="rpm-track"><div id="hud-rpm-bar" class="rpm-bar"></div></div>
-            <span id="hud-rpm" class="rpm-val">760 RPM</span>
-          </div>
-        </div>
-        <div class="gear-col">
-          <div id="hud-range" class="range-pill mode-4h">4H</div>
-          <div id="hud-gear" class="gear-pill">N</div>
-        </div>
-        <div class="susp-diagram" title="Live 4-wheel suspension compression">
-          <div class="susp-label">SUSPENSION</div>
-          <div class="susp-grid">
-            <div class="susp-wheel">
-              <span>FL</span>
-              <div class="susp-track"><div id="susp-fl" class="susp-bar"></div></div>
-            </div>
-            <div class="susp-wheel">
-              <span>FR</span>
-              <div class="susp-track"><div id="susp-fr" class="susp-bar"></div></div>
-            </div>
-            <div class="susp-wheel">
-              <span>RL</span>
-              <div class="susp-track"><div id="susp-rl" class="susp-bar"></div></div>
-            </div>
-            <div class="susp-wheel">
-              <span>RR</span>
-              <div class="susp-track"><div id="susp-rr" class="susp-bar"></div></div>
-            </div>
+          <nav class="pause-nav">
+            <button id="btn-pause-resume" class="pause-btn primary">
+              <span>Resume</span>
+              <kbd>ESC</kbd>
+            </button>
+            <button id="btn-pause-settings" class="pause-btn">
+              <span>Settings</span>
+              <span class="pause-btn-sub">Tuner</span>
+            </button>
+            <button id="btn-pause-controls" class="pause-btn">
+              <span>Controls</span>
+              <span class="pause-btn-sub">Keys &amp; Pad</span>
+            </button>
+            <button id="btn-pause-sound" class="pause-btn">
+              <span>Sound</span>
+              <span id="pause-sound-pill" class="sound-pill on">ON</span>
+            </button>
+          </nav>
+
+          <div class="pause-footer">
+            <span id="hud-fps">60 FPS</span> &middot; Camera: <span id="cam-mode-label">Chase</span>
           </div>
         </div>
-        <div class="meta-col">
-          <div>PITCH <strong id="hud-pitch">0&deg;</strong> &bull; ROLL <strong id="hud-roll">0&deg;</strong></div>
-          <div>SURFACE <strong id="hud-surface">Dirt Trail</strong></div>
-          <div>ZONE <strong id="hud-zone">Spawn Clearing</strong></div>
+
+        <!-- Slide-in Controls Reference Panel -->
+        <div id="pause-controls-panel" class="pause-subpanel hidden">
+          <h2>Controls</h2>
+          <div class="controls-grid">
+            <div class="ctrl-row">
+              <span class="ctrl-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd></span>
+              <span class="ctrl-desc">Throttle, Brake/Reverse &amp; Steer</span>
+            </div>
+            <div class="ctrl-row">
+              <span class="ctrl-keys"><kbd>Space</kbd></span>
+              <span class="ctrl-desc">Handbrake (Dirt Slide)</span>
+            </div>
+            <div class="ctrl-row">
+              <span class="ctrl-keys"><kbd>L</kbd></span>
+              <span class="ctrl-desc">Transfer Case (4H High / 4L Crawler)</span>
+            </div>
+            <div class="ctrl-row">
+              <span class="ctrl-keys"><kbd>C</kbd></span>
+              <span class="ctrl-desc">Cycle Camera (Chase / Suspension / Orbit)</span>
+            </div>
+            <div class="ctrl-row">
+              <span class="ctrl-keys"><kbd>Mouse Drag</kbd> &amp; <kbd>Scroll</kbd></span>
+              <span class="ctrl-desc">Free Look &amp; Zoom</span>
+            </div>
+            <div class="ctrl-row">
+              <span class="ctrl-keys"><kbd>R</kbd></span>
+              <span class="ctrl-desc">Recover Flipped Vehicle</span>
+            </div>
+            <div class="ctrl-row">
+              <span class="ctrl-keys"><kbd>0</kbd> / <kbd>Backspace</kbd></span>
+              <span class="ctrl-desc">Respawn at Clearing</span>
+            </div>
+            <div class="ctrl-row">
+              <span class="ctrl-keys"><kbd>M</kbd></span>
+              <span class="ctrl-desc">Quick Mute / Unmute Audio</span>
+            </div>
+            <div class="ctrl-row">
+              <span class="ctrl-keys"><kbd>ESC</kbd></span>
+              <span class="ctrl-desc">Pause / Resume Game</span>
+            </div>
+          </div>
+          <p class="ctrl-pad-note">Gamepad supported: Left Stick steer, RT/LT throttle &amp; brake, A handbrake, LB/RB 4H/4L, Y camera.</p>
         </div>
       </div>
     </div>

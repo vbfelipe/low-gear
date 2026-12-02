@@ -1,6 +1,7 @@
 import { VehicleInputState } from '../vehicle/PajeroVehicle';
 
 export interface ActionCallbacks {
+  onTogglePause: () => void;
   onToggleLowGear: () => void;
   onCycleCamera: () => void;
   onRecoverFlip: () => void;
@@ -8,6 +9,7 @@ export interface ActionCallbacks {
   onToggleGui: () => void;
   onToggleMute: () => void;
   onUserInteraction?: () => void;
+  isPaused: () => boolean;
 }
 
 export class InputManager {
@@ -16,6 +18,14 @@ export class InputManager {
 
   constructor(callbacks: ActionCallbacks) {
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        if (!e.repeat) {
+          callbacks.onTogglePause();
+        }
+        return;
+      }
+
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLSelectElement ||
@@ -30,9 +40,18 @@ export class InputManager {
 
       const wasDown = this.keys.has(e.code);
       this.keys.add(e.code);
-      callbacks.onUserInteraction?.();
+
+      if (!callbacks.isPaused()) {
+        callbacks.onUserInteraction?.();
+      }
 
       if (!wasDown) {
+        if (e.code === 'KeyM') {
+          callbacks.onToggleMute();
+          return;
+        }
+        if (callbacks.isPaused()) return;
+
         switch (e.code) {
           case 'KeyL':
             callbacks.onToggleLowGear();
@@ -50,9 +69,6 @@ export class InputManager {
           case 'KeyG':
             callbacks.onToggleGui();
             break;
-          case 'KeyM':
-            callbacks.onToggleMute();
-            break;
         }
       }
     });
@@ -66,7 +82,25 @@ export class InputManager {
     });
   }
 
+  public clearKeys(): void {
+    this.keys.clear();
+  }
+
   public sample(callbacks?: ActionCallbacks): VehicleInputState {
+    if (callbacks?.isPaused()) {
+      // Still allow Gamepad Start button (index 9) to resume from pause
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const gp = pads[0];
+      if (gp) {
+        const startPressed = Boolean(gp.buttons[9]?.pressed);
+        if (startPressed && !this.prevGpButtons[9]) {
+          callbacks.onTogglePause();
+        }
+        this.prevGpButtons = gp.buttons.map((b) => b.pressed);
+      }
+      return { throttle: 0, brakeReverse: 0, steer: 0, handbrake: false };
+    }
+
     let throttle = this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0;
     let brakeReverse = this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0;
 
@@ -97,6 +131,7 @@ export class InputManager {
       if (callbacks) {
         const justPressed = (idx: number) =>
           Boolean(gp.buttons[idx]?.pressed) && !this.prevGpButtons[idx];
+        if (justPressed(9)) callbacks.onTogglePause();
         if (justPressed(4) || justPressed(5)) callbacks.onToggleLowGear();
         if (justPressed(3)) callbacks.onCycleCamera();
         if (justPressed(2)) callbacks.onRecoverFlip();

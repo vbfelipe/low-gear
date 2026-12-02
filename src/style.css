@@ -1,10 +1,9 @@
 :root {
-  --bg-panel: rgba(16, 18, 22, 0.78);
-  --border-panel: rgba(255, 255, 255, 0.12);
-  --accent: #e06c3a;
-  --accent-low: #f0b429;
-  --text-main: #f1f3f5;
-  --text-muted: #9aa2ad;
+  --accent: #e86b35;
+  --accent-low: #f5b82e;
+  --text-main: #f8fafc;
+  --text-muted: rgba(241, 245, 249, 0.72);
+  --hud-scale: 1;
   font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
 }
 
@@ -21,12 +20,15 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #1a1d22;
+  background: #14171c;
   color: var(--text-main);
 }
 
 canvas {
   display: block;
+}
+
+#app > canvas {
   width: 100%;
   height: 100%;
 }
@@ -39,7 +41,7 @@ canvas {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at center, #252930 0%, #14161a 100%);
+  background: radial-gradient(circle at center, #252930 0%, #12151a 100%);
   transition: opacity 0.4s ease, visibility 0.4s ease;
 }
 
@@ -52,24 +54,17 @@ canvas {
 .loader-card {
   width: min(380px, 88vw);
   padding: 28px 30px;
-  border-radius: 12px;
-  background: rgba(12, 14, 18, 0.85);
-  border: 1px solid var(--border-panel);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-}
-
-.loader-tag {
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: var(--accent);
-  font-weight: 700;
-  margin-bottom: 6px;
+  border-radius: 14px;
+  background: rgba(12, 15, 20, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 
 .loader-card h1 {
-  font-size: 28px;
-  letter-spacing: 0.06em;
-  font-weight: 800;
+  font-size: 30px;
+  letter-spacing: 0.08em;
+  font-weight: 900;
+  font-style: italic;
   margin-bottom: 8px;
 }
 
@@ -81,8 +76,8 @@ canvas {
 
 .loader-bar {
   width: 100%;
-  height: 5px;
-  background: rgba(255, 255, 255, 0.1);
+  height: 4px;
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -94,137 +89,40 @@ canvas {
   transition: width 0.25s ease;
 }
 
-/* HUD Panels */
-.hud-panel {
-  background: var(--bg-panel);
-  backdrop-filter: blur(10px);
-  border: 1px solid var(--border-panel);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
-}
-
-#hud-top-left {
-  position: fixed;
-  top: 14px;
-  left: 14px;
-  z-index: 10;
-  padding: 12px 15px;
-  font-size: 12px;
-  line-height: 1.75;
-  color: var(--text-muted);
-  pointer-events: none;
-}
-
-.hud-title {
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--text-main);
-  margin-bottom: 6px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.badge {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: rgba(224, 108, 58, 0.22);
-  border: 1px solid rgba(224, 108, 58, 0.5);
-  color: #f3956b;
-  letter-spacing: 0.08em;
-}
-
 kbd {
   display: inline-block;
-  padding: 1px 5px;
+  padding: 2px 6px;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 11px;
-  color: var(--text-main);
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 4px;
-  margin-right: 2px;
-}
-
-#cam-mode-label {
-  color: var(--text-main);
-  font-weight: 600;
-}
-
-/* Bottom Telemetry */
-.hud-bottom-wrap {
-  position: fixed;
-  left: 14px;
-  bottom: 14px;
-  z-index: 10;
-  pointer-events: none;
-}
-
-.telemetry-card {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 12px 18px;
-}
-
-.speed-rpm-col {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 112px;
-}
-
-.speed-block {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-}
-
-.rpm-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.rpm-track {
-  flex: 1;
-  height: 5px;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.rpm-bar {
-  width: 6%;
-  height: 100%;
-  background: linear-gradient(90deg, #4ade80 0%, #fbbf24 72%, #f87171 100%);
-  transition: width 0.05s linear;
-}
-
-.rpm-val {
-  font-size: 10px;
   font-weight: 700;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-  min-width: 48px;
-  text-align: right;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 4px;
 }
 
+/* Subtle Audio Unlock Prompt */
 #sound-unlock-badge {
   position: fixed;
-  top: 14px;
+  top: clamp(12px, 2.2vh, 16px);
   left: 50%;
   transform: translateX(-50%);
-  z-index: 20;
-  padding: 8px 14px;
-  font-size: 12px;
+  z-index: 25;
+  max-width: calc(100vw - 28px);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(12, 16, 22, 0.52);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: clamp(11px, 1.5vw, 12px);
   font-weight: 600;
   color: var(--text-main);
   display: flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: opacity 0.35s ease, transform 0.35s ease;
 }
@@ -236,141 +134,509 @@ kbd {
 }
 
 .sound-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
   border-radius: 50%;
   background: var(--accent-low);
   box-shadow: 0 0 8px var(--accent-low);
 }
 
-#audio-state-label {
-  color: var(--text-main);
+/* Ultra-minimal ESC whisper */
+#esc-whisper {
+  position: fixed;
+  top: clamp(10px, 2vh, 16px);
+  left: clamp(12px, 2vw, 18px);
+  z-index: 10;
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.65);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: opacity 0.2s ease;
 }
 
-#hud-speed {
-  font-size: 36px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
+body.paused #esc-whisper,
+body.paused #in-game-hud {
+  opacity: 0.18;
 }
 
-.speed-block .unit {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
-  letter-spacing: 0.06em;
+/* =========================================================================
+   IN-GAME BOTTOM HUD (Forza Horizon-inspired: Clean, Simple, Translucent)
+   Corner-anchored with continuous --hud-scale so clusters NEVER collide
+   ========================================================================= */
+#in-game-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
 }
 
-.gear-col {
+/* Bottom-Left: Unified Minimap Widget (Zone + Surface permanently centered above radar) */
+.hud-left-cluster {
+  position: absolute;
+  left: clamp(12px, 2.2vw, 24px);
+  bottom: clamp(12px, 2.2vh, 22px);
   display: flex;
   flex-direction: column;
-  gap: 4px;
   align-items: center;
+  gap: 10px;
+  transform: scale(var(--hud-scale));
+  transform-origin: bottom left;
 }
 
-.range-pill {
-  font-size: 11px;
-  font-weight: 800;
-  padding: 2px 8px;
-  border-radius: 4px;
-  letter-spacing: 0.06em;
+.minimap-wrap {
+  width: 172px;
+  height: 172px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  backdrop-filter: blur(5px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
 }
 
-.range-pill.mode-4h {
-  background: rgba(82, 168, 236, 0.2);
-  border: 1px solid rgba(82, 168, 236, 0.55);
-  color: #7cc4fa;
+#minimap-canvas {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
 }
 
-.range-pill.mode-4l {
-  background: rgba(240, 180, 41, 0.24);
-  border: 1px solid rgba(240, 180, 41, 0.65);
-  color: var(--accent-low);
-}
-
-.gear-pill {
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--text-main);
-}
-
-/* 4-Wheel Suspension Meter */
-.susp-diagram {
-  border-left: 1px solid var(--border-panel);
-  border-right: 1px solid var(--border-panel);
-  padding: 0 14px;
-}
-
-.susp-label {
-  font-size: 9px;
-  letter-spacing: 0.12em;
-  color: var(--text-muted);
-  margin-bottom: 5px;
+.location-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
-  font-weight: 700;
+  gap: 5px;
+  width: 172px;
 }
 
-.susp-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+.loc-zone {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #ffffff;
+  white-space: nowrap;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.72);
 }
 
-.susp-wheel {
-  display: flex;
-  flex-direction: column;
+.loc-surface-row {
+  display: inline-flex;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
+  gap: 7px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(14, 18, 24, 0.44);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  width: fit-content;
+  white-space: nowrap;
 }
 
-.susp-wheel span {
-  font-size: 9px;
-  color: var(--text-muted);
+.surface-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #4ade80;
+}
+
+.loc-surface {
+  font-size: 10.5px;
   font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.92);
 }
 
-.susp-track {
-  width: 8px;
-  height: 30px;
-  background: rgba(255, 255, 255, 0.09);
-  border-radius: 3px;
+/* Bottom-Right: Forza Translucent Tachometer & Speedometer Dial */
+.hud-right-cluster {
+  position: absolute;
+  right: clamp(12px, 2.2vw, 26px);
+  bottom: clamp(12px, 2.2vh, 22px);
   display: flex;
   align-items: flex-end;
-  overflow: hidden;
+  transform: scale(var(--hud-scale));
+  transform-origin: bottom right;
 }
 
-.susp-bar {
+/* Forza-Style Circular Translucent Dial */
+.forza-dial {
+  position: relative;
+  width: 204px;
+  height: 204px;
+  border-radius: 50%;
+  backdrop-filter: blur(5px);
+}
+
+.dial-svg {
   width: 100%;
-  height: 35%;
-  background: #4ade80;
-  transition: height 0.04s linear, background-color 0.08s linear;
+  height: 100%;
+  filter: drop-shadow(0 6px 20px rgba(0, 0, 0, 0.35));
 }
 
-.meta-col {
-  font-size: 11px;
-  line-height: 1.55;
-  color: var(--text-muted);
+.dial-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 12px;
+}
+
+.dial-top-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.dial-gear {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  background: rgba(12, 16, 22, 0.38);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+
+.dial-range {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.dial-range.mode-4h {
+  background: rgba(96, 165, 250, 0.24);
+  border: 1px solid rgba(147, 197, 253, 0.55);
+  color: #dbeafe;
+}
+
+.dial-range.mode-4l {
+  background: rgba(245, 184, 46, 0.28);
+  border: 1px solid rgba(252, 211, 77, 0.72);
+  color: #fef08a;
+}
+
+.dial-speed-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.dial-speed {
+  font-size: 52px;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 0.94;
+  letter-spacing: -0.03em;
+  color: #ffffff;
   font-variant-numeric: tabular-nums;
-  min-width: 118px;
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.55);
 }
 
-.meta-col strong {
-  color: var(--text-main);
+.dial-unit {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.dial-rpm-num {
+  margin-top: 4px;
+  font-size: 10px;
   font-weight: 700;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.62);
+  font-variant-numeric: tabular-nums;
 }
 
-/* Keep lil-gui crisp in top-right */
+/* =========================================================================
+   FULL-STATE ESC PAUSE MENU OVERLAY (Fully Responsive & Scroll-Safe)
+   ========================================================================= */
+#pause-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: clamp(18px, 4.5vh, 48px) clamp(16px, 6vw, 92px);
+  background: linear-gradient(
+    110deg,
+    rgba(9, 12, 18, 0.78) 0%,
+    rgba(12, 16, 22, 0.54) 55%,
+    rgba(12, 16, 22, 0.36) 100%
+  );
+  backdrop-filter: blur(14px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.22s ease, visibility 0.22s ease;
+}
+
+#pause-overlay.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.pause-shell {
+  margin: auto 0;
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(20px, 3.5vw, 42px);
+  width: 100%;
+  max-width: 820px;
+}
+
+.pause-menu-col {
+  width: clamp(240px, 30vw, 310px);
+  flex-shrink: 0;
+}
+
+.pause-eyebrow {
+  font-size: clamp(10px, 1.3vw, 11px);
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+
+.pause-title {
+  font-size: clamp(30px, 4.8vw, 46px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: #ffffff;
+  margin-bottom: clamp(16px, 3.2vh, 30px);
+  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+.pause-nav {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.3vh, 10px);
+}
+
+.pause-btn {
+  width: 100%;
+  padding: clamp(10px, 1.7vh, 14px) 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+  font-size: clamp(13px, 1.6vw, 15px);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.pause-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.34);
+  transform: translateX(4px);
+}
+
+.pause-btn.primary {
+  background: linear-gradient(90deg, rgba(232, 107, 53, 0.92), rgba(217, 88, 36, 0.84));
+  border-color: rgba(255, 190, 155, 0.45);
+}
+
+.pause-btn.primary:hover {
+  background: linear-gradient(90deg, rgba(242, 120, 66, 0.98), rgba(226, 98, 46, 0.92));
+}
+
+.pause-btn.active {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: var(--accent);
+}
+
+.pause-btn-sub {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.sound-pill {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.sound-pill.on {
+  background: rgba(74, 222, 128, 0.22);
+  border: 1px solid rgba(74, 222, 128, 0.6);
+  color: #86efac;
+}
+
+.sound-pill.off {
+  background: rgba(248, 113, 113, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.6);
+  color: #fca5a5;
+}
+
+.pause-footer {
+  margin-top: 22px;
+  font-size: 12px;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+/* Controls Reference Subpanel */
+.pause-subpanel {
+  flex: 1 1 320px;
+  min-width: 0;
+  max-width: 460px;
+  padding: clamp(16px, 2.4vw, 24px) clamp(16px, 2.6vw, 26px);
+  border-radius: 14px;
+  background: rgba(14, 18, 24, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+}
+
+.pause-subpanel.hidden {
+  display: none;
+}
+
+.pause-subpanel h2 {
+  font-size: clamp(15px, 2vw, 18px);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: clamp(12px, 1.8vh, 16px);
+  color: #ffffff;
+}
+
+.controls-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ctrl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: clamp(12px, 1.4vw, 13px);
+}
+
+.ctrl-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ctrl-desc {
+  color: var(--text-muted);
+  text-align: right;
+  flex: 1 1 auto;
+}
+
+.ctrl-pad-note {
+  margin-top: 12px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: rgba(241, 245, 249, 0.56);
+}
+
+/* lil-gui Tuner sits cleanly above the Pause Overlay and stays bounded on small windows */
 .lil-gui.root {
-  top: 14px !important;
-  right: 14px !important;
-  --background-color: rgba(16, 18, 22, 0.88);
-  --title-background-color: rgba(28, 32, 39, 0.95);
-  --widget-color: rgba(255, 255, 255, 0.1);
-  --hover-color: rgba(255, 255, 255, 0.16);
-  --focus-color: rgba(255, 255, 255, 0.22);
+  z-index: 65 !important;
+  top: clamp(10px, 2.5vh, 24px) !important;
+  right: clamp(10px, 2.5vw, 24px) !important;
+  max-width: calc(100vw - 20px) !important;
+  max-height: calc(100vh - 24px) !important;
+  overflow-y: auto !important;
+  --background-color: rgba(14, 18, 24, 0.90);
+  --title-background-color: rgba(24, 30, 40, 0.96);
+  --widget-color: rgba(255, 255, 255, 0.11);
+  --hover-color: rgba(255, 255, 255, 0.18);
+  --focus-color: rgba(255, 255, 255, 0.24);
   --number-color: #f3956b;
   --string-color: #7cc4fa;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+
+/* =========================================================================
+   RESPONSIVE BREAKPOINTS (Compact Windows, Split-Screen, Portrait & Short)
+   ========================================================================= */
+
+/* Narrower windows: stack Pause Menu & Controls vertically so nothing clips */
+@media (max-width: 860px) {
+  #pause-overlay {
+    justify-content: center;
+  }
+
+  .pause-shell {
+    flex-direction: column;
+    align-items: stretch;
+    max-width: 440px;
+    margin: auto;
+    gap: 16px;
+  }
+
+  .pause-menu-col {
+    width: 100%;
+  }
+
+  .pause-subpanel {
+    flex: none;
+    width: 100%;
+    max-width: none;
+  }
+
+  .pause-footer {
+    margin-top: 14px;
+  }
+}
+
+/* Avoid top-bar collision between ESC whisper and audio unlock pill on narrow windows */
+@media (max-width: 640px) {
+  #sound-unlock-badge {
+    top: 42px;
+  }
+}
+
+/* Ultra-narrow controls rows wrap left-aligned cleanly */
+@media (max-width: 420px) {
+  .ctrl-desc {
+    text-align: left;
+  }
 }

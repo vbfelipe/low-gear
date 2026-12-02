@@ -28,6 +28,7 @@ export class VehicleCamera {
 
   constructor(aspect: number, domElement: HTMLElement) {
     this.camera = new THREE.PerspectiveCamera(56, aspect, 0.15, 900);
+    this.setAspect(aspect);
 
     domElement.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.button !== 2) return;
@@ -61,6 +62,25 @@ export class VehicleCamera {
       },
       { passive: false }
     );
+  }
+
+  /**
+   * Updates aspect ratio and gently widens vertical FOV on narrow/square windows
+   * so the Pajero stays well-framed instead of cropping tightly at the sides.
+   */
+  public setAspect(aspect: number): void {
+    const safeAspect = Math.max(0.45, aspect);
+    this.camera.aspect = safeAspect;
+    const baseFov = 56;
+    if (safeAspect < 1.35) {
+      const baseHalfRad = THREE.MathUtils.degToRad(baseFov * 0.5);
+      const targetTanH = Math.tan(baseHalfRad) * 1.35;
+      const vFov = THREE.MathUtils.radToDeg(2 * Math.atan(targetTanH / Math.max(0.75, safeAspect)));
+      this.camera.fov = THREE.MathUtils.clamp(vFov, baseFov, 72);
+    } else {
+      this.camera.fov = baseFov;
+    }
+    this.camera.updateProjectionMatrix();
   }
 
   public cycleMode(): CameraMode {

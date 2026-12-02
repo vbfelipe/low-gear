@@ -77,7 +77,7 @@ const HANDLING_PRESETS: Record<HandlingPresetKey, Partial<VehicleTuningParams> &
 
 export class TuningGui {
   public readonly gui: GUI;
-  private visible = true;
+  private visible = false;
 
   constructor(
     vehicle: PajeroVehicle,
@@ -90,9 +90,12 @@ export class TuningGui {
     renderer: THREE.WebGLRenderer,
     callbacks: {
       onTeleport: (x: number, z: number, yawRad: number) => void;
+      onMuteChanged?: () => void;
     }
   ) {
-    this.gui = new GUI({ title: 'Low-Gear Off-Road Tuning', width: 300 });
+    this.gui = new GUI({ title: 'Settings & Vehicle Tuner', width: 300 });
+    // Hidden by default during gameplay — opened via ESC Pause -> Settings (or G)
+    this.gui.show(false);
 
     const uiState = {
       handlingPreset: 'trail' as HandlingPresetKey,
@@ -247,7 +250,10 @@ export class TuningGui {
       .add(audio.mix, 'muted')
       .name('Mute (M)')
       .listen()
-      .onChange(() => audio.syncMix());
+      .onChange(() => {
+        audio.syncMix();
+        callbacks.onMuteChanged?.();
+      });
     audioFolder
       .add(audio.mix, 'masterVolume', 0, 1.2, 0.02)
       .name('Master')
@@ -271,8 +277,18 @@ export class TuningGui {
     audioFolder.close();
   }
 
-  public toggle(): void {
+  public toggle(): boolean {
     this.visible = !this.visible;
     this.gui.show(this.visible);
+    return this.visible;
+  }
+
+  public setVisible(show: boolean): void {
+    this.visible = show;
+    this.gui.show(show);
+  }
+
+  public isVisible(): boolean {
+    return this.visible;
   }
 }

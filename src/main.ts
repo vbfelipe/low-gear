@@ -17,9 +17,13 @@ import { VehicleCamera } from './camera/VehicleCamera';
 import { TireDustSystem } from './effects/TireDustSystem';
 import { VehicleAudio } from './audio/VehicleAudio';
 import { TuningGui } from './ui/TuningGui';
+import { Minimap } from './ui/Minimap';
 
-const FIXED_DT = 1 / 120; // 120 Hz physics for crisp off-road suspension stability
+const FIXED_DT = 1 / 120;
 const MAX_SUBSTEPS = 6;
+/** SVG tachometer 240° sweep arc length (r=88 -> circumference=552.92 -> 240/360 = 368.61) */
+const RPM_ARC_MAX_LEN = 368.61;
+const RPM_CIRCUMFERENCE = 552.92;
 
 async function loadHdriEnvironment(
   renderer: THREE.WebGLRenderer,
@@ -47,18 +51,18 @@ async function loadHdriEnvironment(
   pmrem.dispose();
 }
 
-function dominantSurfaceLabel(
+function dominantSurfaceInfo(
   mud: number,
   grass: number,
   trail: number,
   rock: number,
   waterDepth: number
-): string {
-  if (waterDepth > 0.03) return `Puddle (${Math.round(waterDepth * 100)}cm)`;
-  if (mud >= grass && mud >= trail && mud >= rock && mud > 0.25) return 'Wet Mud';
-  if (rock >= grass && rock >= trail) return 'Rocky';
-  if (trail >= grass) return 'Dirt Trail';
-  return 'Meadow Grass';
+): { label: string; color: string } {
+  if (waterDepth > 0.03) return { label: `Puddle (${Math.round(waterDepth * 100)}cm)`, color: '#38bdf8' };
+  if (mud >= grass && mud >= trail && mud >= rock && mud > 0.25) return { label: 'Wet Mud', color: '#a16236' };
+  if (rock >= grass && rock >= trail) return { label: 'Rocky', color: '#94a3b8' };
+  if (trail >= grass) return { label: 'Dirt Trail', color: '#d6b88d' };
+  return { label: 'Meadow Grass', color: '#4ade80' };
 }
 
 async function bootstrap(): Promise<void> {
@@ -89,7 +93,6 @@ async function bootstrap(): Promise<void> {
   const hemiLight = new THREE.HemisphereLight(0xdce9f8, 0x575245, 0.35);
   scene.add(hemiLight);
 
-  // Directional Sun aligned with HDRI bright solar azimuth (+X: 0.275, +Z: 0.953)
   const sunOffset = new THREE.Vector3(26.0, 52.0, 90.0);
   const sunLight = new THREE.DirectionalLight(0xfff4df, 2.25);
   sunLight.position.copy(sunOffset);
@@ -125,8 +128,8 @@ async function bootstrap(): Promise<void> {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = FIXED_DT;
 
-  // 3. Build Rolling Hills Terrain + Water Table Puddles
-  setProgress(42, 'Generating Rolling Hills terrain & water puddles...');
+  // 3. Build Rolling Hills Terrain + Localized Water Puddles + Minimap
+  setProgress(42, 'Generating Rolling Hills terrain & minimap...');
   const heightmapData = generateRollingHillsHeightmap({
     waterLevel: DEFAULT_WATER_LEVEL,
   });
@@ -141,7 +144,10 @@ async function bootstrap(): Promise<void> {
   );
   scene.add(waterPlane.mesh);
 
-  // 4. Load Instanced Trees (+ Bake LOD Impostors), Boulders, 3D Grass & Pajero in parallel
+  const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
+  const minimap = new Minimap(minimapCanvas, terrain);
+
+  // 4. Load Instanced Trees, Boulders, 3D Grass & Pajero in parallel
   setProgress(58, 'Loading trees, boulders, 3D grass & Pajero 4WD...');
   const [foliageSystem, pajeroModel] = await Promise.all([
     FoliageSystem.create(renderer, world, terrain),
@@ -164,26 +170,34 @@ async function bootstrap(): Promise<void> {
   const tireParticles = new TireDustSystem();
   scene.add(tireParticles.mesh);
 
-  // 5. Web Audio Engine + Camera, Controls & Live Tuning GUI
+  // 5. Web Audio Engine, Pause Menu State, Camera, Controls & Hidden-by-default Tuner
   const soundUnlockBadge = document.getElementById('sound-unlock-badge')!;
-  const audioStateLabel = document.getElementById('audio-state-label')!;
+  const pauseOverlay = document.getElementById('pause-overlay')!;
+  const btnResume = document.getElementById('btn-pause-resume')!;
+  const btnSettings = document.getElementById('btn-pause-settings')!;
+  const btnControls = document.getElementById('btn-pause-controls')!;
+  const btnSound = document.getElementById('btn-pause-sound')!;
+  const pauseSoundPill = document.getElementById('pause-sound-pill')!;
+  const pauseControlsPanel = document.getElementById('pause-controls-panel')!;
 
-  const updateAudioLabel = () => {
-    if (!vehicleAudio.unlocked) {
-      audioStateLabel.textContent = 'Standby';
-    } else {
-      audioStateLabel.textContent = vehicleAudio.mix.muted ? 'Muted' : 'On';
-    }
+  let isPaused = false;
+  let tuningGui!: TuningGui;
+
+  const syncSoundButtonUI = () => {
+    const isOn = !vehicleAudio.mix.muted;
+    pauseSoundPill.textContent = isOn ? 'ON' : 'OFF';
+    pauseSoundPill.className = `sound-pill ${isOn ? 'on' : 'off'}`;
   };
 
   const vehicleAudio = new VehicleAudio(() => {
     soundUnlockBadge.classList.add('hidden');
-    updateAudioLabel();
+    syncSoundButtonUI();
   });
 
   const unlockAudio = () => {
+    if (isPaused) return;
     vehicleAudio.unlock();
-    updateAudioLabel();
+    syncSoundButtonUI();
   };
   window.addEventListener('pointerdown', unlockAudio);
   soundUnlockBadge.addEventListener('click', unlockAudio);
@@ -204,9 +218,38 @@ async function bootstrap(): Promise<void> {
     grassField.forceRefresh(new THREE.Vector3(x, gy, z), terrain);
   };
 
-  let tuningGui!: TuningGui;
+  let lastTime = performance.now();
+  let accumulator = 0;
+
+  const setPaused = (paused: boolean) => {
+    if (isPaused === paused) return;
+    isPaused = paused;
+
+    document.body.classList.toggle('paused', paused);
+    pauseOverlay.classList.toggle('open', paused);
+    pauseOverlay.setAttribute('aria-hidden', String(!paused));
+
+    if (paused) {
+      inputManager.clearKeys();
+      vehicleAudio.setPaused(true);
+      pauseControlsPanel.classList.add('hidden');
+      btnControls.classList.remove('active');
+      btnSettings.classList.toggle('active', tuningGui.isVisible());
+    } else {
+      tuningGui.setVisible(false);
+      pauseControlsPanel.classList.add('hidden');
+      btnSettings.classList.remove('active');
+      btnControls.classList.remove('active');
+      // Reset clock & accumulator so resuming after a long pause causes zero physics jump
+      lastTime = performance.now();
+      accumulator = 0;
+      vehicleAudio.setPaused(false);
+    }
+  };
 
   const actionCallbacks = {
+    isPaused: () => isPaused,
+    onTogglePause: () => setPaused(!isPaused),
     onToggleLowGear: () => {
       vehicle.lowGear = !vehicle.lowGear;
       vehicleAudio.playTransferClunk(vehicle.lowGear);
@@ -224,12 +267,13 @@ async function bootstrap(): Promise<void> {
       teleportTo(0, 0, 0);
     },
     onToggleGui: () => {
-      tuningGui?.toggle();
+      const open = tuningGui.toggle();
+      btnSettings.classList.toggle('active', open);
     },
     onToggleMute: () => {
-      vehicleAudio.unlock();
+      if (!isPaused) vehicleAudio.unlock();
       vehicleAudio.toggleMute();
-      updateAudioLabel();
+      syncSoundButtonUI();
     },
     onUserInteraction: unlockAudio,
   };
@@ -247,32 +291,75 @@ async function bootstrap(): Promise<void> {
     renderer,
     {
       onTeleport: teleportTo,
+      onMuteChanged: syncSoundButtonUI,
     }
   );
 
-  window.addEventListener('resize', () => {
-    vehicleCamera.camera.aspect = window.innerWidth / window.innerHeight;
-    vehicleCamera.camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+  // Pause Menu Button Actions
+  btnResume.addEventListener('click', () => {
+    setPaused(false);
+    vehicleAudio.unlock();
+    syncSoundButtonUI();
   });
+
+  btnSettings.addEventListener('click', () => {
+    const show = !tuningGui.isVisible();
+    tuningGui.setVisible(show);
+    btnSettings.classList.toggle('active', show);
+    if (show) {
+      pauseControlsPanel.classList.add('hidden');
+      btnControls.classList.remove('active');
+    }
+  });
+
+  btnControls.addEventListener('click', () => {
+    const opening = pauseControlsPanel.classList.contains('hidden');
+    pauseControlsPanel.classList.toggle('hidden', !opening);
+    btnControls.classList.toggle('active', opening);
+    if (opening) {
+      tuningGui.setVisible(false);
+      btnSettings.classList.remove('active');
+      if (window.innerWidth <= 860) {
+        requestAnimationFrame(() => {
+          pauseControlsPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      }
+    }
+  });
+
+  btnSound.addEventListener('click', () => {
+    vehicleAudio.toggleMute();
+    syncSoundButtonUI();
+  });
+
+  // Continuous Responsive Viewport & Corner HUD Scaling
+  const updateViewportLayout = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(w, h);
+    vehicleCamera.setAspect(w / Math.max(1, h));
+
+    // Smooth unified corner HUD scale by both width and height —
+    // keeps the minimap + header and dial locked in exact proportion at every window size.
+    const hudScale = THREE.MathUtils.clamp(Math.min(w / 840, h / 600), 0.46, 1.0);
+    document.documentElement.style.setProperty('--hud-scale', hudScale.toFixed(3));
+  };
+
+  updateViewportLayout();
+  window.addEventListener('resize', updateViewportLayout);
 
   // HUD DOM elements
   const hudFps = document.getElementById('hud-fps')!;
   const hudSpeed = document.getElementById('hud-speed')!;
   const hudRpm = document.getElementById('hud-rpm')!;
-  const hudRpmBar = document.getElementById('hud-rpm-bar')!;
+  const hudRpmArc = document.getElementById('hud-rpm-arc')!;
+  const hudRpmNeedle = document.getElementById('hud-rpm-needle')!;
   const hudRange = document.getElementById('hud-range')!;
   const hudGear = document.getElementById('hud-gear')!;
-  const hudPitch = document.getElementById('hud-pitch')!;
-  const hudRoll = document.getElementById('hud-roll')!;
   const hudSurface = document.getElementById('hud-surface')!;
+  const hudSurfaceDot = document.getElementById('hud-surface-dot')!;
   const hudZone = document.getElementById('hud-zone')!;
-  const suspBars = [
-    document.getElementById('susp-fl')!,
-    document.getElementById('susp-fr')!,
-    document.getElementById('susp-rl')!,
-    document.getElementById('susp-rr')!,
-  ];
 
   const surfaceQuery: SurfaceContactQuery = {
     getSurfaceWeights: (x: number, z: number) => terrain.getSurfaceWeights(x, z),
@@ -291,16 +378,17 @@ async function bootstrap(): Promise<void> {
     vehicle,
     vehicleAudio,
     tireParticles,
+    minimap,
     camera: vehicleCamera,
     teleportTo,
+    setPaused,
   };
 
   setProgress(100, 'Ready!');
   overlayEl.classList.add('hidden');
+  syncSoundButtonUI();
 
-  // 6. Main Fixed-Timestep Simulation + Render Loop
-  let lastTime = performance.now();
-  let accumulator = 0;
+  // 6. Main Fixed-Timestep Simulation + Render Loop (100% Frozen when Paused!)
   let fpsFrames = 0;
   let fpsTimer = 0;
   const chassisVelVec = new THREE.Vector3();
@@ -311,6 +399,16 @@ async function bootstrap(): Promise<void> {
     const rawDt = (now - lastTime) / 1000;
     const frameDt = Math.min(0.05, Math.max(0.0005, rawDt));
     lastTime = now;
+
+    // Poll gamepad Start button even while paused
+    const inputState = inputManager.sample(actionCallbacks);
+
+    if (isPaused) {
+      // Everything frozen: render static frame so live Settings Tuner tweaks remain visible behind blur!
+      renderer.render(scene, vehicleCamera.camera);
+      return;
+    }
+
     accumulator += frameDt;
 
     fpsFrames++;
@@ -318,12 +416,9 @@ async function bootstrap(): Promise<void> {
     if (fpsTimer >= 0.4) {
       const fps = Math.round(fpsFrames / fpsTimer);
       hudFps.textContent = `${fps} FPS`;
-      hudFps.style.color = fps >= 54 ? '#86efac' : fps >= 38 ? '#fbbf24' : '#f87171';
       fpsFrames = 0;
       fpsTimer = 0;
     }
-
-    const inputState = inputManager.sample(actionCallbacks);
 
     let substeps = 0;
     while (accumulator >= FIXED_DT && substeps < MAX_SUBSTEPS) {
@@ -347,12 +442,13 @@ async function bootstrap(): Promise<void> {
     vehicleCamera.update(frameDt, vehicle, terrain);
 
     const carVisualPos = pajeroModel.rootGroup.position;
+    const carVisualQuat = pajeroModel.rootGroup.quaternion;
+
     waterPlane.update(frameDt);
     grassField.update(frameDt, carVisualPos, terrain);
     foliageSystem.update(frameDt, vehicleCamera.camera);
 
-    // Keep texel-snapped directional shadow frustum centered on the Pajero
-    const texelWorld = (shadowExtent * 2) / 2048;
+    const texelWorld = (shadowExtent * 2) / 1024;
     const snappedX = Math.round(carVisualPos.x / texelWorld) * texelWorld;
     const snappedZ = Math.round(carVisualPos.z / texelWorld) * texelWorld;
     sunLight.target.position.set(snappedX, carVisualPos.y, snappedZ);
@@ -365,26 +461,27 @@ async function bootstrap(): Promise<void> {
     const telemetry = vehicle.getWheelTelemetry();
     const lv = vehicle.chassisBody.linvel();
     chassisVelVec.set(lv.x, lv.y, lv.z);
-    tireParticles.update(
-      frameDt,
-      telemetry,
-      pajeroModel.rootGroup.quaternion,
-      chassisVelVec,
-      terrain.waterLevel
-    );
+    tireParticles.update(frameDt, telemetry, carVisualQuat, chassisVelVec, terrain.waterLevel);
     vehicleAudio.update(frameDt, vehicle, inputState, telemetry);
 
-    // Update Telemetry HUD
+    // Update Forza-inspired Bottom-Right Dial (Speed, RPM Arc + Needle, Gear, 4H/4L)
     hudSpeed.textContent = `${Math.round(vehicle.getSpeedKmh())}`;
     hudRpm.textContent = `${Math.round(vehicleAudio.rpm)} RPM`;
-    hudRpmBar.style.width = `${Math.round(6 + vehicleAudio.rpmNormalized * 94)}%`;
+
+    const rpmFrac = THREE.MathUtils.clamp(vehicleAudio.rpm / 6000, 0, 1);
+    hudRpmArc.setAttribute(
+      'stroke-dasharray',
+      `${(rpmFrac * RPM_ARC_MAX_LEN).toFixed(1)} ${RPM_CIRCUMFERENCE}`
+    );
+    const needleDeg = -120 + rpmFrac * 240;
+    hudRpmNeedle.setAttribute('transform', `rotate(${needleDeg.toFixed(1)} 110 110)`);
+
     hudRange.textContent = vehicle.lowGear ? '4L' : '4H';
-    hudRange.className = `range-pill ${vehicle.lowGear ? 'mode-4l' : 'mode-4h'}`;
+    hudRange.className = `dial-range ${vehicle.lowGear ? 'mode-4l' : 'mode-4h'}`;
     hudGear.textContent = vehicleAudio.gearDisplay;
 
-    const { pitch, roll } = vehicle.getPitchRollDeg();
-    hudPitch.innerHTML = `${Math.round(pitch)}&deg;`;
-    hudRoll.innerHTML = `${Math.round(roll)}&deg;`;
+    // Update Bottom-Left Minimap + Zone + Surface
+    minimap.update(carVisualPos, carVisualQuat);
     hudZone.textContent = describeRollingHillsZone(carVisualPos.x, carVisualPos.z, carVisualPos.y);
 
     let avgMud = 0,
@@ -393,41 +490,32 @@ async function bootstrap(): Promise<void> {
       avgRock = 0,
       maxWater = 0,
       gCount = 0;
+
     for (let i = 0; i < 4; i++) {
       const w = telemetry[i];
-      const bar = suspBars[i];
-      if (!w.grounded) {
-        bar.style.height = '6%';
-        bar.style.backgroundColor = '#64748b';
-      } else {
+      if (w.grounded) {
         gCount++;
         avgMud += w.surfaceWeights.mud;
         avgGrass += w.surfaceWeights.grass;
         avgTrail += w.surfaceWeights.trail;
         avgRock += w.surfaceWeights.rock;
         if (w.waterDepth > maxWater) maxWater = w.waterDepth;
-
-        const pct = Math.round(8 + w.compressionRatio * 92);
-        bar.style.height = `${pct}%`;
-        bar.style.backgroundColor =
-          w.compressionRatio > 0.82
-            ? '#f87171'
-            : w.compressionRatio > 0.58
-              ? '#fbbf24'
-              : '#4ade80';
       }
     }
 
     if (gCount > 0) {
-      hudSurface.textContent = dominantSurfaceLabel(
+      const info = dominantSurfaceInfo(
         avgMud / gCount,
         avgGrass / gCount,
         avgTrail / gCount,
         avgRock / gCount,
         maxWater
       );
+      hudSurface.textContent = info.label;
+      hudSurfaceDot.style.backgroundColor = info.color;
     } else {
       hudSurface.textContent = 'Airborne';
+      hudSurfaceDot.style.backgroundColor = '#e2e8f0';
     }
 
     renderer.render(scene, vehicleCamera.camera);

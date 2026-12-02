@@ -424,6 +424,18 @@ export class VehicleAudio {
   }
 
   /**
+   * Cleanly suspends or resumes Web Audio playback when the game enters/exits ESC Pause.
+   */
+  public setPaused(paused: boolean): void {
+    if (!this.ctx || !this.unlocked) return;
+    if (paused && this.ctx.state === 'running') {
+      void this.ctx.suspend();
+    } else if (!paused && this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+  }
+
+  /**
    * Resets previous-frame velocity tracking so teleports/respawns never trigger a false impact thud.
    */
   public resetImpactTracking(): void {
