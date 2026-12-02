@@ -6,6 +6,7 @@ import { WaterPlane } from '../terrain/WaterPlane';
 import { TireDustSystem } from '../effects/TireDustSystem';
 import { FoliageSystem } from '../foliage/FoliageSystem';
 import { GrassField } from '../foliage/GrassField';
+import { VehicleAudio } from '../audio/VehicleAudio';
 import { DEFAULT_WATER_LEVEL } from '../terrain/heightmap';
 
 export interface TeleportTarget {
@@ -85,6 +86,7 @@ export class TuningGui {
     foliage: FoliageSystem,
     grassField: GrassField,
     particles: TireDustSystem,
+    audio: VehicleAudio,
     renderer: THREE.WebGLRenderer,
     callbacks: {
       onTeleport: (x: number, z: number, yawRad: number) => void;
@@ -238,6 +240,35 @@ export class TuningGui {
       .name('Vehicle Mass')
       .onChange(() => vehicle.syncMassProperties());
     driveFolder.close();
+
+    // 6. Web Audio Mixer
+    const audioFolder = this.gui.addFolder('Audio');
+    audioFolder
+      .add(audio.mix, 'muted')
+      .name('Mute (M)')
+      .listen()
+      .onChange(() => audio.syncMix());
+    audioFolder
+      .add(audio.mix, 'masterVolume', 0, 1.2, 0.02)
+      .name('Master')
+      .onChange(() => audio.syncMix());
+    audioFolder
+      .add(audio.mix, 'engineVolume', 0, 1.4, 0.02)
+      .name('Engine')
+      .onChange(() => audio.syncMix());
+    audioFolder
+      .add(audio.mix, 'tiresVolume', 0, 1.4, 0.02)
+      .name('Tires & Terrain')
+      .onChange(() => audio.syncMix());
+    audioFolder
+      .add(audio.mix, 'mechanicalVolume', 0, 1.4, 0.02)
+      .name('Mechanical & Impacts')
+      .onChange(() => audio.syncMix());
+    audioFolder
+      .add(audio.mix, 'ambienceVolume', 0, 1.4, 0.02)
+      .name('Ambience')
+      .onChange(() => audio.syncMix());
+    audioFolder.close();
   }
 
   public toggle(): void {

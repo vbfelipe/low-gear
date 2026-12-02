@@ -15,6 +15,7 @@ import { PajeroVehicle, SurfaceContactQuery } from './vehicle/PajeroVehicle';
 import { InputManager } from './controls/InputManager';
 import { VehicleCamera } from './camera/VehicleCamera';
 import { TireDustSystem } from './effects/TireDustSystem';
+import { VehicleAudio } from './audio/VehicleAudio';
 import { TuningGui } from './ui/TuningGui';
 
 const FIXED_DT = 1 / 120; // 120 Hz physics for crisp off-road suspension stability
@@ -163,7 +164,30 @@ async function bootstrap(): Promise<void> {
   const tireParticles = new TireDustSystem();
   scene.add(tireParticles.mesh);
 
-  // 5. Camera, Controls & Live Tuning GUI
+  // 5. Web Audio Engine + Camera, Controls & Live Tuning GUI
+  const soundUnlockBadge = document.getElementById('sound-unlock-badge')!;
+  const audioStateLabel = document.getElementById('audio-state-label')!;
+
+  const updateAudioLabel = () => {
+    if (!vehicleAudio.unlocked) {
+      audioStateLabel.textContent = 'Standby';
+    } else {
+      audioStateLabel.textContent = vehicleAudio.mix.muted ? 'Muted' : 'On';
+    }
+  };
+
+  const vehicleAudio = new VehicleAudio(() => {
+    soundUnlockBadge.classList.add('hidden');
+    updateAudioLabel();
+  });
+
+  const unlockAudio = () => {
+    vehicleAudio.unlock();
+    updateAudioLabel();
+  };
+  window.addEventListener('pointerdown', unlockAudio);
+  soundUnlockBadge.addEventListener('click', unlockAudio);
+
   const vehicleCamera = new VehicleCamera(
     window.innerWidth / window.innerHeight,
     renderer.domElement
@@ -175,6 +199,7 @@ async function bootstrap(): Promise<void> {
   const teleportTo = (x: number, z: number, yawRad = 0) => {
     const gy = terrain.getHeightAt(x, z);
     vehicle.respawnAt(x, gy, z, yawRad);
+    vehicleAudio.resetImpactTracking();
     vehicleCamera.snapBehind(vehicle);
     grassField.forceRefresh(new THREE.Vector3(x, gy, z), terrain);
   };
@@ -184,6 +209,7 @@ async function bootstrap(): Promise<void> {
   const actionCallbacks = {
     onToggleLowGear: () => {
       vehicle.lowGear = !vehicle.lowGear;
+      vehicleAudio.playTransferClunk(vehicle.lowGear);
     },
     onCycleCamera: () => {
       vehicleCamera.cycleMode();
@@ -192,6 +218,7 @@ async function bootstrap(): Promise<void> {
     onRecoverFlip: () => {
       const p = vehicle.chassisBody.translation();
       vehicle.recoverFlip(terrain.getHeightAt(p.x, p.z));
+      vehicleAudio.resetImpactTracking();
     },
     onRespawn: () => {
       teleportTo(0, 0, 0);
@@ -199,6 +226,12 @@ async function bootstrap(): Promise<void> {
     onToggleGui: () => {
       tuningGui?.toggle();
     },
+    onToggleMute: () => {
+      vehicleAudio.unlock();
+      vehicleAudio.toggleMute();
+      updateAudioLabel();
+    },
+    onUserInteraction: unlockAudio,
   };
 
   const inputManager = new InputManager(actionCallbacks);
@@ -210,6 +243,7 @@ async function bootstrap(): Promise<void> {
     foliageSystem,
     grassField,
     tireParticles,
+    vehicleAudio,
     renderer,
     {
       onTeleport: teleportTo,
@@ -225,6 +259,8 @@ async function bootstrap(): Promise<void> {
   // HUD DOM elements
   const hudFps = document.getElementById('hud-fps')!;
   const hudSpeed = document.getElementById('hud-speed')!;
+  const hudRpm = document.getElementById('hud-rpm')!;
+  const hudRpmBar = document.getElementById('hud-rpm-bar')!;
   const hudRange = document.getElementById('hud-range')!;
   const hudGear = document.getElementById('hud-gear')!;
   const hudPitch = document.getElementById('hud-pitch')!;
@@ -253,6 +289,7 @@ async function bootstrap(): Promise<void> {
     foliageSystem,
     grassField,
     vehicle,
+    vehicleAudio,
     tireParticles,
     camera: vehicleCamera,
     teleportTo,
@@ -335,12 +372,15 @@ async function bootstrap(): Promise<void> {
       chassisVelVec,
       terrain.waterLevel
     );
+    vehicleAudio.update(frameDt, vehicle, inputState, telemetry);
 
     // Update Telemetry HUD
     hudSpeed.textContent = `${Math.round(vehicle.getSpeedKmh())}`;
+    hudRpm.textContent = `${Math.round(vehicleAudio.rpm)} RPM`;
+    hudRpmBar.style.width = `${Math.round(6 + vehicleAudio.rpmNormalized * 94)}%`;
     hudRange.textContent = vehicle.lowGear ? '4L' : '4H';
     hudRange.className = `range-pill ${vehicle.lowGear ? 'mode-4l' : 'mode-4h'}`;
-    hudGear.textContent = vehicle.gearLabel;
+    hudGear.textContent = vehicleAudio.gearDisplay;
 
     const { pitch, roll } = vehicle.getPitchRollDeg();
     hudPitch.innerHTML = `${Math.round(pitch)}&deg;`;

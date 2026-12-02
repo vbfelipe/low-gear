@@ -169,11 +169,83 @@ kbd {
   padding: 12px 18px;
 }
 
+.speed-rpm-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 112px;
+}
+
 .speed-block {
   display: flex;
   align-items: baseline;
   gap: 5px;
-  min-width: 96px;
+}
+
+.rpm-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rpm-track {
+  flex: 1;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.rpm-bar {
+  width: 6%;
+  height: 100%;
+  background: linear-gradient(90deg, #4ade80 0%, #fbbf24 72%, #f87171 100%);
+  transition: width 0.05s linear;
+}
+
+.rpm-val {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 48px;
+  text-align: right;
+}
+
+#sound-unlock-badge {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+#sound-unlock-badge.hidden {
+  opacity: 0;
+  transform: translate(-50%, -8px);
+  pointer-events: none;
+}
+
+.sound-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-low);
+  box-shadow: 0 0 8px var(--accent-low);
+}
+
+#audio-state-label {
+  color: var(--text-main);
+  font-weight: 600;
 }
 
 #hud-speed {

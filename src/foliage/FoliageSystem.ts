@@ -360,46 +360,47 @@ export class FoliageSystem {
 
     const dummy = new THREE.Object3D();
 
-    // 1. Boulders near rocky slopes, ridge edges & sparse outcrops
+    // 1. Boulders: ONLY on flat/gentle low valley ground (strictly OFF hills, slopes & rim!)
     if (this.boulderVariants.length > 0) {
       let attempts = 0;
-      const targetTotalBoulders = 140;
+      const targetTotalBoulders = 38;
       let placedBoulders = 0;
 
-      while (placedBoulders < targetTotalBoulders && attempts < 5500) {
+      while (placedBoulders < targetTotalBoulders && attempts < 6000) {
         attempts++;
-        const x = (rng() * 2 - 1) * halfW;
-        const z = (rng() * 2 - 1) * halfD;
+        const x = (rng() * 2 - 1) * Math.min(halfW, 136);
+        const z = (rng() * 2 - 1) * Math.min(halfD, 136);
 
-        if (x * x + z * z < 24 * 24) continue;
+        // Keep Spawn Clearing wide open
+        if (x * x + z * z < 28 * 28) continue;
 
         const y = terrain.getHeightAt(x, z);
-        if (y < terrain.waterLevel + 0.35) continue;
-
-        const sw = terrain.getSurfaceWeights(x, z);
-        if (sw.trail > 0.22 || sw.mud > 0.25) continue;
+        // Never spawn high up on hills/ridges or underwater
+        if (y < terrain.waterLevel + 0.35 || y > 3.2) continue;
 
         const slopeDeg = terrain.getSlopeDegAt(x, z);
-        if (slopeDeg > 46) continue;
+        // Strictly flat / gentle low ground only — no boulders perched on hillsides!
+        if (slopeDeg > 9.5) continue;
 
-        const rockAffinity = sw.rock > 0.22 || (slopeDeg >= 15 && slopeDeg <= 40) || y > 8.5;
-        if (!rockAffinity && rng() > 0.04) continue;
+        const sw = terrain.getSurfaceWeights(x, z);
+        if (sw.trail > 0.2 || sw.mud > 0.35 || sw.rock > 0.25) continue;
 
         const vIdx = rng() < 0.54 ? 0 : Math.min(1, this.boulderVariants.length - 1);
         const bVar = this.boulderVariants[vIdx];
         if (bVar.placements.length >= bVar.instanced.instanceMatrix.count) continue;
 
-        const sXZ = 0.62 + rng() * 0.95;
-        const sY = sXZ * (0.78 + rng() * 0.42);
-        const sep = 1.2 * sXZ;
+        const sXZ = 0.65 + rng() * 0.78;
+        const sY = sXZ * (0.72 + rng() * 0.32);
+        const sep = 1.6 * sXZ;
         if (!canOccupy(x, z, sep)) continue;
 
         occupiedXZ.push({ x, z, minSep: sep });
 
         const yaw = rng() * Math.PI * 2;
-        const tiltX = (rng() - 0.5) * 0.24;
-        const tiltZ = (rng() - 0.5) * 0.24;
-        dummy.position.set(x, y, z);
+        const tiltX = (rng() - 0.5) * 0.14;
+        const tiltZ = (rng() - 0.5) * 0.14;
+        const groundedY = y - 0.14 * sY;
+        dummy.position.set(x, groundedY, z);
         dummy.rotation.set(tiltX, yaw, tiltZ);
         dummy.scale.set(sXZ, sY, sXZ);
         dummy.updateMatrix();
@@ -418,7 +419,7 @@ export class FoliageSystem {
           RAPIER.ColliderDesc.ball(1.05 * sXZ).setTranslation(0, 0.55 * sY, 0);
 
         hullDesc
-          .setTranslation(x, y, z)
+          .setTranslation(x, groundedY, z)
           .setRotation({
             x: dummy.quaternion.x,
             y: dummy.quaternion.y,
@@ -431,7 +432,7 @@ export class FoliageSystem {
         const collider = this.world.createCollider(hullDesc, this.staticBody);
 
         bVar.placements.push({
-          pos: new THREE.Vector3(x, y + 0.6 * sY, z),
+          pos: new THREE.Vector3(x, groundedY + 0.6 * sY, z),
           matrix: dummy.matrix.clone(),
           boundRadius: bVar.boundRadius * Math.max(sXZ, sY),
           collider,

@@ -6,6 +6,8 @@ export interface ActionCallbacks {
   onRecoverFlip: () => void;
   onRespawn: () => void;
   onToggleGui: () => void;
+  onToggleMute: () => void;
+  onUserInteraction?: () => void;
 }
 
 export class InputManager {
@@ -28,6 +30,7 @@ export class InputManager {
 
       const wasDown = this.keys.has(e.code);
       this.keys.add(e.code);
+      callbacks.onUserInteraction?.();
 
       if (!wasDown) {
         switch (e.code) {
@@ -46,6 +49,9 @@ export class InputManager {
             break;
           case 'KeyG':
             callbacks.onToggleGui();
+            break;
+          case 'KeyM':
+            callbacks.onToggleMute();
             break;
         }
       }
@@ -81,6 +87,9 @@ export class InputManager {
 
       const rt = gp.buttons[7]?.value ?? 0;
       const lt = gp.buttons[6]?.value ?? 0;
+      if (rt > 0.05 || lt > 0.05 || Math.abs(rawStickX) > deadzone || gp.buttons.some((b) => b.pressed)) {
+        callbacks?.onUserInteraction?.();
+      }
       if (rt > 0.05) throttle = Math.max(throttle, rt);
       if (lt > 0.05) brakeReverse = Math.max(brakeReverse, lt);
       if (gp.buttons[0]?.pressed) handbrake = true;

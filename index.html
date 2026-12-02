@@ -30,16 +30,27 @@
         <div><kbd>Space</kbd> Handbrake &nbsp;&bull;&nbsp; <kbd>L</kbd> Transfer Case (4H / 4L)</div>
         <div><kbd>C</kbd> Camera (<span id="cam-mode-label">Chase</span>) &nbsp;&bull;&nbsp; <kbd>Drag</kbd> Look</div>
         <div><kbd>R</kbd> Recover Flip &nbsp;&bull;&nbsp; <kbd>0</kbd> Respawn Pad</div>
-        <div><kbd>G</kbd> Toggle Tuning GUI</div>
+        <div><kbd>G</kbd> Tuning GUI &nbsp;&bull;&nbsp; <kbd>M</kbd> Sound (<span id="audio-state-label">Standby</span>)</div>
       </div>
+    </div>
+
+    <!-- Subtle Audio Autoplay Unlock Prompt -->
+    <div id="sound-unlock-badge" class="hud-panel">
+      <span class="sound-dot"></span> Click or press any key to start engine &amp; sound
     </div>
 
     <!-- Telemetry & Live 4-Corner Suspension Travel -->
     <div id="hud-bottom" class="hud-bottom-wrap">
       <div class="hud-panel telemetry-card">
-        <div class="speed-block">
-          <span id="hud-speed">0</span>
-          <span class="unit">KM/H</span>
+        <div class="speed-rpm-col">
+          <div class="speed-block">
+            <span id="hud-speed">0</span>
+            <span class="unit">KM/H</span>
+          </div>
+          <div class="rpm-row">
+            <div class="rpm-track"><div id="hud-rpm-bar" class="rpm-bar"></div></div>
+            <span id="hud-rpm" class="rpm-val">760 RPM</span>
+          </div>
         </div>
         <div class="gear-col">
           <div id="hud-range" class="range-pill mode-4h">4H</div>

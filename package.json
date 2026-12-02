@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "optimize:foliage": "node scripts/optimize-foliage.mjs"
+    "optimize:foliage": "node scripts/optimize-foliage.mjs",
+    "prepare:audio": "node scripts/prepare-audio.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.14.0",
@@ -15,6 +16,7 @@
     "three": "^0.174.0"
   },
   "devDependencies": {
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
     "@types/three": "^0.174.0",
