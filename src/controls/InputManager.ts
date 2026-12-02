@@ -6,7 +6,6 @@ export interface ActionCallbacks {
   onRecoverFlip: () => void;
   onRespawn: () => void;
   onToggleGui: () => void;
-  onOpenHeightmapPicker: () => void;
 }
 
 export class InputManager {
@@ -48,9 +47,6 @@ export class InputManager {
           case 'KeyG':
             callbacks.onToggleGui();
             break;
-          case 'KeyU':
-            callbacks.onOpenHeightmapPicker();
-            break;
         }
       }
     });
@@ -65,18 +61,14 @@ export class InputManager {
   }
 
   public sample(callbacks?: ActionCallbacks): VehicleInputState {
-    let throttle =
-      this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0;
-    let brakeReverse =
-      this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0;
+    let throttle = this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0;
+    let brakeReverse = this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0;
 
     const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0;
     const right = this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0;
-    // +1 = Left, -1 = Right (matches +X = car left, +Y up, +Z forward)
     let steer = left - right;
     let handbrake = this.keys.has('Space');
 
-    // Poll standard gamepad if connected
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const gp = pads[0];
     if (gp) {
@@ -84,7 +76,6 @@ export class InputManager {
       const deadzone = 0.12;
       if (Math.abs(rawStickX) > deadzone) {
         const norm = (Math.abs(rawStickX) - deadzone) / (1 - deadzone);
-        // Pushing stick left (rawStickX < 0) -> +steer
         steer = -Math.sign(rawStickX) * Math.pow(norm, 1.35);
       }
 

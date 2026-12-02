@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>LOW-GEAR — Pajero Off-Road Graybox</title>
+    <title>LOW-GEAR — Off-Road Rolling Hills</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -12,22 +12,25 @@
     <!-- Loading Overlay -->
     <div id="loading-overlay">
       <div class="loader-card">
-        <div class="loader-tag">STEP 01 // GRAYBOX + DRIVING</div>
+        <div class="loader-tag">STEP 03 // TREES, BOULDERS &amp; 3D GRASS</div>
         <h1>LOW-GEAR</h1>
-        <p id="loading-status">Initializing physics &amp; loading Pajero 4WD...</p>
+        <p id="loading-status">Loading orchard sky, Rolling Hills &amp; Pajero 4WD...</p>
         <div class="loader-bar"><div id="loading-fill"></div></div>
       </div>
     </div>
 
     <!-- Controls Legend -->
     <div id="hud-top-left" class="hud-panel">
-      <div class="hud-title">LOW-GEAR <span class="badge">GRAYBOX</span></div>
+      <div class="hud-title">
+        LOW-GEAR <span class="badge">ROLLING HILLS</span>
+        <span id="hud-fps" style="margin-left:auto;font-size:11px;color:#86efac;font-weight:700">60 FPS</span>
+      </div>
       <div class="controls-list">
         <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> Drive &amp; Steer</div>
         <div><kbd>Space</kbd> Handbrake &nbsp;&bull;&nbsp; <kbd>L</kbd> Transfer Case (4H / 4L)</div>
         <div><kbd>C</kbd> Camera (<span id="cam-mode-label">Chase</span>) &nbsp;&bull;&nbsp; <kbd>Drag</kbd> Look</div>
         <div><kbd>R</kbd> Recover Flip &nbsp;&bull;&nbsp; <kbd>0</kbd> Respawn Pad</div>
-        <div><kbd>G</kbd> Toggle Tuning GUI &nbsp;&bull;&nbsp; <kbd>U</kbd> Load Heightmap PNG</div>
+        <div><kbd>G</kbd> Toggle Tuning GUI</div>
       </div>
     </div>
 
@@ -64,14 +67,12 @@
           </div>
         </div>
         <div class="meta-col">
-          <div>PITCH <strong id="hud-pitch">0&deg;</strong></div>
-          <div>ROLL <strong id="hud-roll">0&deg;</strong></div>
-          <div>ZONE <strong id="hud-zone">Spawn Pad</strong></div>
+          <div>PITCH <strong id="hud-pitch">0&deg;</strong> &bull; ROLL <strong id="hud-roll">0&deg;</strong></div>
+          <div>SURFACE <strong id="hud-surface">Dirt Trail</strong></div>
+          <div>ZONE <strong id="hud-zone">Spawn Clearing</strong></div>
         </div>
       </div>
     </div>
-
-    <input id="heightmap-file-input" type="file" accept="image/*" hidden />
 
     <script type="module" src="/src/main.ts"></script>
   </body>

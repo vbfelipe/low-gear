@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { LoadedPajeroModel, SplitWheelVisual } from './pajeroModel';
+import { SurfaceWeights } from '../terrain/heightmap';
 
 export interface VehicleTuningParams {
   // Mass & Balance
@@ -36,6 +37,10 @@ export interface VehicleTuningParams {
   rearGrip: number;
   corneringStiffness: number;
   handbrakeSlipMult: number;
+
+  // Surface Physics
+  mudGripMult: number;
+  mudDrag: number;
 }
 
 export const DEFAULT_PAJERO_TUNING: VehicleTuningParams = {
@@ -45,7 +50,7 @@ export const DEFAULT_PAJERO_TUNING: VehicleTuningParams = {
   tireForceArmY: 0.25,
 
   restLength: 0.48,
-  rideHeightOffset: -0.045, // +4.5cm lifted 4x4 stance for clean arch travel
+  rideHeightOffset: -0.045,
   springStiffness: 23500,
   bumpStopStiffness: 68000,
   dampingCompression: 2350,
@@ -68,6 +73,9 @@ export const DEFAULT_PAJERO_TUNING: VehicleTuningParams = {
   rearGrip: 1.22,
   corneringStiffness: 5.2,
   handbrakeSlipMult: 0.44,
+
+  mudGripMult: 0.54,
+  mudDrag: 1.0,
 };
 
 export interface VehicleInputState {
@@ -77,8 +85,14 @@ export interface VehicleInputState {
   handbrake: boolean;
 }
 
+export interface SurfaceContactQuery {
+  getSurfaceWeights: (x: number, z: number) => SurfaceWeights;
+  waterLevel: number;
+}
+
 export interface WheelTelemetry {
   id: SplitWheelVisual['id'];
+  isLeft: boolean;
   grounded: boolean;
   compression: number;
   compressionRatio: number; // 0 (full droop) .. 1 (bottomed out)
@@ -89,6 +103,9 @@ export interface WheelTelemetry {
   contactNormal: THREE.Vector3;
   steerAngle: number;
   spinAngle: number;
+  angularVel: number;
+  surfaceWeights: SurfaceWeights;
+  waterDepth: number;
 }
 
 interface InternalWheelState {
@@ -107,11 +124,14 @@ interface InternalWheelState {
   slipRatio: number;
   contactPoint: THREE.Vector3;
   contactNormal: THREE.Vector3;
+  surfaceWeights: SurfaceWeights;
+  waterDepth: number;
   prevHubLocalY: number;
   currHubLocalY: number;
 }
 
 const ARC_SAMPLES = [-0.45, 0.0, 0.45] as const;
+const DEFAULT_WEIGHTS: SurfaceWeights = { mud: 0, grass: 0, trail: 1, rock: 0 };
 
 export class PajeroVehicle {
   public readonly model: LoadedPajeroModel;
@@ -126,13 +146,11 @@ export class PajeroVehicle {
   private readonly wheels: InternalWheelState[] = [];
   private reverseEngaged = false;
 
-  // Interpolation poses between 120 Hz physics ticks and display refresh
   private readonly prevPos = new THREE.Vector3();
   private readonly currPos = new THREE.Vector3();
   private readonly prevQuat = new THREE.Quaternion();
   private readonly currQuat = new THREE.Quaternion();
 
-  // Scratch math objects to avoid per-substep GC churn
   private readonly _bodyPos = new THREE.Vector3();
   private readonly _bodyQuat = new THREE.Quaternion();
   private readonly _worldCom = new THREE.Vector3();
@@ -163,7 +181,6 @@ export class PajeroVehicle {
     this.model = model;
     this.params = { ...DEFAULT_PAJERO_TUNING, ...tuning };
 
-    // Create dynamic chassis rigid body
     const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(spawnPos.x, spawnPos.y, spawnPos.z)
       .setLinearDamping(0.12)
@@ -173,14 +190,11 @@ export class PajeroVehicle {
 
     this.chassisBody = world.createRigidBody(bodyDesc);
 
-    // Compound rounded chassis colliders:
-    // 1) Lower tub/frame hull (sits cleanly above normal tire contact, protects belly on big crests)
     const lowerHull = RAPIER.ColliderDesc.roundCuboid(0.78, 0.24, 1.86, 0.08)
       .setTranslation(0, 0.24, 0.03)
       .setFriction(0.35)
       .setRestitution(0.05)
       .setMass(0);
-    // 2) Upper cabin/greenhouse (protects roof & pillars on rollovers)
     const upperCabin = RAPIER.ColliderDesc.roundCuboid(0.72, 0.34, 1.18, 0.08)
       .setTranslation(0, 0.84, -0.14)
       .setFriction(0.4)
@@ -192,7 +206,6 @@ export class PajeroVehicle {
 
     this.syncMassProperties();
 
-    // Initialize 4 articulated wheel states
     const nominalSag = 0.165;
     for (const w of model.wheels) {
       const restHubY = w.modeledCenter.y + this.params.rideHeightOffset;
@@ -219,6 +232,8 @@ export class PajeroVehicle {
         slipRatio: 0,
         contactPoint: new THREE.Vector3(),
         contactNormal: new THREE.Vector3(0, 1, 0),
+        surfaceWeights: { ...DEFAULT_WEIGHTS },
+        waterDepth: 0,
         prevHubLocalY: restHubY,
         currHubLocalY: restHubY,
       });
@@ -229,15 +244,11 @@ export class PajeroVehicle {
     this.model.rootGroup.position.copy(spawnPos);
   }
 
-  /**
-   * Updates RigidBody mass, CoM, and principal inertia tensor whenever tuning sliders change.
-   */
   public syncMassProperties(): void {
     const m = this.params.mass;
-    // Realistic SUV box inertia tensor (slightly higher pitch/yaw inertia for composed dirt slides)
-    const ix = m * ((1.55 * 1.55 + 3.85 * 3.85) / 12) * 0.92; // pitch
-    const iy = m * ((1.75 * 1.75 + 3.95 * 3.95) / 12) * 1.02; // yaw
-    const iz = m * ((1.75 * 1.75 + 1.50 * 1.50) / 12) * 1.08; // roll
+    const ix = m * ((1.55 * 1.55 + 3.85 * 3.85) / 12) * 0.92;
+    const iy = m * ((1.75 * 1.75 + 3.95 * 3.95) / 12) * 1.02;
+    const iz = m * ((1.75 * 1.75 + 1.50 * 1.50) / 12) * 1.08;
 
     this.chassisBody.setAdditionalMassProperties(
       m,
@@ -247,7 +258,6 @@ export class PajeroVehicle {
       true
     );
 
-    // Also keep hardpoint Y synced with restLength & rideHeightOffset
     const nominalSag = 0.165;
     for (const w of this.wheels) {
       const restHubY = w.visual.modeledCenter.y + this.params.rideHeightOffset;
@@ -266,9 +276,9 @@ export class PajeroVehicle {
   }
 
   /**
-   * Advances vehicle suspension, steering, and 4WD tire forces by one fixed physics step `dt`.
+   * Advances vehicle suspension, steering, and surface-aware 4WD tire forces by one fixed step `dt`.
    */
-  public stepPhysics(dt: number, input: VehicleInputState): void {
+  public stepPhysics(dt: number, input: VehicleInputState, surface?: SurfaceContactQuery): void {
     const t = this.chassisBody.translation();
     const r = this.chassisBody.rotation();
     const lv = this.chassisBody.linvel();
@@ -301,8 +311,8 @@ export class PajeroVehicle {
       this.reverseEngaged = true;
     }
 
-    let driveInput = 0; // -1..+1 signed drive torque request
-    let brakeInput = 0; // 0..1 service brake request
+    let driveInput = 0;
+    let brakeInput = 0;
 
     if (!this.reverseEngaged) {
       driveInput = input.throttle;
@@ -318,7 +328,7 @@ export class PajeroVehicle {
       this.gearLabel = this.reverseEngaged ? 'R' : 'D';
     }
 
-    // 2. Speed-sensitive steering + gentle counter-steer assist on dirt slides
+    // 2. Speed-sensitive steering + gentle counter-steer assist on dirt/mud slides
     const rate =
       Math.abs(input.steer) > Math.abs(this.steerInputSmoothed)
         ? this.params.steerSpeed
@@ -333,11 +343,14 @@ export class PajeroVehicle {
 
     let targetCenterSteer = this.steerInputSmoothed * maxSteerRad;
 
-    // Subtle self-aligning counter-steer assist when sliding forward
     if (forwardSpeed > 3.5 && this.params.counterSteerAssist > 0) {
       const chassisSlipAngle = Math.atan2(lateralSpeed, forwardSpeed);
       const maxAssist = THREE.MathUtils.degToRad(14) * this.params.counterSteerAssist;
-      const assist = THREE.MathUtils.clamp(-chassisSlipAngle * this.params.counterSteerAssist, -maxAssist, maxAssist);
+      const assist = THREE.MathUtils.clamp(
+        -chassisSlipAngle * this.params.counterSteerAssist,
+        -maxAssist,
+        maxAssist
+      );
       targetCenterSteer = THREE.MathUtils.clamp(
         targetCenterSteer + assist * (1 - Math.abs(input.steer) * 0.45),
         -THREE.MathUtils.degToRad(this.params.maxSteerDeg),
@@ -345,7 +358,6 @@ export class PajeroVehicle {
       );
     }
 
-    // Ackermann steering geometry on front wheels (wheelbase ~2.46m, track ~1.48m)
     const wheelbase = 2.46;
     const halfTrack = 0.74;
     for (const w of this.wheels) {
@@ -366,14 +378,13 @@ export class PajeroVehicle {
 
     // 3. Suspension raycast pass (3-sample circular tire bottom arc per wheel)
     const restLen = this.params.restLength;
-    const minLen = Math.max(0.14, restLen - 0.30); // max 30cm total stroke
+    const minLen = Math.max(0.14, restLen - 0.30);
 
     for (const w of this.wheels) {
       w.prevHubLocalY = w.currHubLocalY;
 
       this._hardpointWorld.copy(w.hardpointLocal).applyQuaternion(this._bodyQuat).add(this._bodyPos);
 
-      // Steered wheel forward vector in world space
       this._wheelForward
         .set(Math.sin(w.steerAngle), 0, Math.cos(w.steerAngle))
         .applyQuaternion(this._bodyQuat);
@@ -443,12 +454,18 @@ export class PajeroVehicle {
 
         w.contactPoint.set(bestHitX, bestHitY, bestHitZ);
         w.contactNormal.set(bestNormalX, bestNormalY, bestNormalZ).normalize();
-        // Guard against inverted backface normals
         if (w.contactNormal.dot(this._chassisUp) < 0) {
           w.contactNormal.negate();
         }
 
-        // Compute spring + progressive cubic bump stop + asymmetric damper
+        if (surface) {
+          w.surfaceWeights = surface.getSurfaceWeights(bestHitX, bestHitZ);
+          w.waterDepth = Math.max(0, surface.waterLevel - bestHitY);
+        } else {
+          w.surfaceWeights = DEFAULT_WEIGHTS;
+          w.waterDepth = 0;
+        }
+
         const fSpring = this.params.springStiffness * compression;
         const bumpZone = THREE.MathUtils.clamp((w.compressionRatio - 0.70) / 0.30, 0, 1);
         const fBump = this.params.bumpStopStiffness * (bumpZone * bumpZone * bumpZone);
@@ -462,27 +479,26 @@ export class PajeroVehicle {
         w.normalLoad = Math.max(0, (fSpring + fBump + fDamper) * slopeAlign);
       } else {
         w.grounded = false;
-        // Smooth droop extension in mid-air
         w.currentLength = Math.min(restLen, w.currentLength + 2.4 * dt);
         w.prevCompression = restLen - w.currentLength;
         w.filteredSuspVel = 0;
         w.compressionRatio = 0;
         w.normalLoad = 0;
+        w.waterDepth = 0;
       }
 
       w.currHubLocalY = w.hardpointLocal.y - w.currentLength;
     }
 
-    // 4. Anti-Roll Bars (FL=0, FR=1, RL=2, RR=3)
+    // 4. Anti-Roll Bars
     this.applyAxleAntiRoll(this.wheels[0], this.wheels[1], this.params.antiRollFront);
     this.applyAxleAntiRoll(this.wheels[2], this.wheels[3], this.params.antiRollRear);
 
-    // 5. Apply Suspension Impulses + Planar 4WD Tire Impulses
+    // 5. Apply Suspension Impulses + Surface-Aware Planar 4WD Tire Impulses
     let groundedCount = 0;
     const maxSpeedMs =
       (this.lowGear ? this.params.lowGearTopSpeedKmh : this.params.topSpeedKmh) / 3.6;
     const speedRatio = THREE.MathUtils.clamp(speedAbs / maxSpeedMs, 0, 1.15);
-    // Torque curve tapers smoothly near top speed
     const torqueEnvelope = Math.max(0, 1 - Math.pow(speedRatio, 1.85));
     const totalEngineForce =
       driveInput *
@@ -494,7 +510,6 @@ export class PajeroVehicle {
       if (!w.grounded) {
         w.lateralSlip = 0;
         w.slipRatio = 0;
-        // Spin wheel smoothly with throttle or decay in air
         if (Math.abs(driveInput) > 0.05) {
           w.angularVel = THREE.MathUtils.lerp(
             w.angularVel,
@@ -510,12 +525,12 @@ export class PajeroVehicle {
 
       groundedCount++;
 
-      // 5a. Apply upward/normal suspension impulse at hardpoint X/Z
+      // 5a. Upward/normal suspension impulse
       this._hardpointWorld.copy(w.hardpointLocal).applyQuaternion(this._bodyQuat).add(this._bodyPos);
       this._impulse.copy(w.contactNormal).multiplyScalar(w.normalLoad * dt);
       this.chassisBody.applyImpulseAtPoint(this._impulse, this._hardpointWorld, true);
 
-      // 5b. Tire planar coordinate frame on ground surface
+      // 5b. Tire planar frame
       this._wheelForward
         .set(Math.sin(w.steerAngle), 0, Math.cos(w.steerAngle))
         .applyQuaternion(this._bodyQuat);
@@ -530,26 +545,35 @@ export class PajeroVehicle {
       }
       this._tangentLat.crossVectors(w.contactNormal, this._tangentLong).normalize();
 
-      // Sample velocity at contact patch
       this.getPointVelocity(w.contactPoint, this._velAtPoint);
       const vLong = this._velAtPoint.dot(this._tangentLong);
       const vLat = this._velAtPoint.dot(this._tangentLat);
 
-      // 5c. Longitudinal Force (4WD Drive + Service Brakes + Low-Gear Engine Braking + Handbrake)
+      const sw = w.surfaceWeights;
+      const mudAmount = sw.mud;
+      const submergeDepth = THREE.MathUtils.clamp(w.waterDepth, 0, 0.55);
+
+      // 5c. Longitudinal Force (4WD Drive + Viscous Mud/Water Drag + Brakes + 4L Hill-Hold)
       const torqueSplit = this.lowGear ? 0.25 : w.visual.isFront ? 0.22 : 0.28;
       let fLong = totalEngineForce * torqueSplit;
 
-      // Rolling resistance + engine braking (stronger in 4L Low-Gear for controlled hill descents!)
+      // Viscous rolling drag in thick mud & hydrodynamic resistance in puddles
+      if (this.params.mudDrag > 0 && (mudAmount > 0.08 || submergeDepth > 0.01)) {
+        const mudResistance = mudAmount * 310 * vLong;
+        const puddleResistance =
+          submergeDepth * 420 * vLong * (0.65 + 0.35 * Math.min(6, Math.abs(vLong)));
+        fLong += -(mudResistance + puddleResistance) * this.params.mudDrag;
+      }
+
+      // Base rolling resistance + engine braking
       if (Math.abs(driveInput) < 0.05) {
         const dragCoeff = this.lowGear ? 620 : 120;
         fLong += -vLong * dragCoeff;
-        // Subtle tire rolling stiction on nearly-flat ground so idle car settles to 0.0 km/h
         if (Math.abs(vLong) < 0.35 && w.contactNormal.y > 0.985) {
           fLong += THREE.MathUtils.clamp((-vLong * this.params.mass * 0.22) / dt, -260, 260);
         }
       }
 
-      // Service brakes
       const isHandbrakeWheel = input.handbrake && !w.visual.isFront;
       if (brakeInput > 0.01) {
         const bShare = w.visual.isFront ? 0.31 : 0.19;
@@ -558,13 +582,11 @@ export class PajeroVehicle {
         fLong += -Math.sign(vLong || 1) * Math.min(rawBrake, maxStopForce + 900);
       }
 
-      // Handbrake locks rear wheels to initiate crisp dirt slides
       if (isHandbrakeWheel) {
         const lockForce = Math.min(9500, (Math.abs(vLong) * this.params.mass * 0.25) / dt + 1400);
         fLong = -Math.sign(vLong) * lockForce;
       }
 
-      // Hold rock-solid on steep hills when stopped and braking / in 4L idle
       const wantsHold =
         (brakeInput > 0.1 || isHandbrakeWheel || (this.lowGear && Math.abs(driveInput) < 0.03)) &&
         Math.abs(vLong) < 0.55;
@@ -572,26 +594,41 @@ export class PajeroVehicle {
         fLong += THREE.MathUtils.clamp((-vLong * this.params.mass * 0.25) / dt, -4500, 4500);
       }
 
-      // 5d. Lateral Tire Force (Pacejka-lite slip curve + low-speed static camber hold)
-      let baseGrip = w.visual.isFront ? this.params.frontGrip : this.params.rearGrip;
+      // 5d. Surface-modulated Lateral & Traction Grip
+      // 4L Low-Gear controlled lugging digs tire lugs more effectively into slick mud than high-RPM 4H spin!
+      const effectiveMudGrip = this.lowGear
+        ? Math.min(0.95, this.params.mudGripMult * 1.24)
+        : this.params.mudGripMult;
+      const surfaceGripMult =
+        sw.mud * effectiveMudGrip +
+        sw.grass * 0.91 +
+        sw.trail * 1.0 +
+        sw.rock * 1.06;
+      const hydroMult = 1 - 0.12 * THREE.MathUtils.clamp(submergeDepth / 0.32, 0, 1);
+
+      let baseGrip =
+        (w.visual.isFront ? this.params.frontGrip : this.params.rearGrip) *
+        surfaceGripMult *
+        hydroMult;
       if (isHandbrakeWheel) {
         baseGrip *= this.params.handbrakeSlipMult;
       }
 
-      // Subtle load-sensitivity so heavily loaded outer tires grip progressively
       const refLoad = this.params.mass * 9.81 * 0.25;
-      const loadFactor = 1.0 - 0.08 * THREE.MathUtils.clamp((w.normalLoad - refLoad) / refLoad, 0, 1.5);
+      const loadFactor =
+        1.0 - 0.08 * THREE.MathUtils.clamp((w.normalLoad - refLoad) / refLoad, 0, 1.5);
       const maxTireForce = w.normalLoad * baseGrip * loadFactor;
 
       const slipAngle = Math.atan2(vLat, Math.max(1.35, Math.abs(vLong)));
+      // Slightly softer cornering stiffness on slick mud for progressive slides
+      const cornerStiff = this.params.corneringStiffness * (1 - mudAmount * 0.28);
       const normalizedSlip = THREE.MathUtils.clamp(
-        (2 / Math.PI) * Math.atan(this.params.corneringStiffness * slipAngle),
+        (2 / Math.PI) * Math.atan(cornerStiff * slipAngle),
         -1,
         1
       );
       const dynamicLatForce = -normalizedSlip * maxTireForce;
 
-      // Low-speed static arrest prevents sideways creep when parked on sloped camber
       const lowSpeedBlend = THREE.MathUtils.clamp((Math.abs(vLong) - 0.35) / 1.4, 0, 1);
       const staticLatForce = THREE.MathUtils.clamp(
         (-vLat * (this.params.mass * 0.26)) / dt,
@@ -600,10 +637,11 @@ export class PajeroVehicle {
       );
       let fLat = THREE.MathUtils.lerp(staticLatForce, dynamicLatForce, lowSpeedBlend);
 
-      // 5e. Friction Circle coupling (powerslides naturally loosen rear lateral grip!)
+      // 5e. Friction Circle
       const combined = Math.hypot(fLong, fLat);
+      let wheelSpinning = false;
       if (combined > maxTireForce && maxTireForce > 1e-3) {
-        // Keep slightly higher lateral priority on front steered wheels for turn-in authority
+        wheelSpinning = Math.abs(driveInput) > 0.35;
         if (w.visual.isFront && !isHandbrakeWheel) {
           const latCap = maxTireForce * 0.92;
           if (Math.abs(fLat) > latCap) fLat = Math.sign(fLat) * latCap;
@@ -617,10 +655,11 @@ export class PajeroVehicle {
       }
 
       w.lateralSlip = Math.abs(vLat) > 0.8 ? Math.abs(slipAngle) : 0;
-      w.slipRatio = maxTireForce > 100 ? Math.min(1, Math.abs(fLong) / maxTireForce) : 0;
+      w.slipRatio =
+        maxTireForce > 100
+          ? Math.min(1, Math.abs(fLong) / maxTireForce + (wheelSpinning ? 0.25 : 0))
+          : 0;
 
-      // Apply planar tire impulse at controlled roll-center lever arm below CoM
-      // so corners produce satisfying body roll without shopping-cart tip-overs!
       this._forcePoint
         .set(
           w.hardpointLocal.x,
@@ -637,27 +676,25 @@ export class PajeroVehicle {
 
       this.chassisBody.applyImpulseAtPoint(this._impulse, this._forcePoint, true);
 
-      // Update visual wheel spin (+rotation.x = forward roll in +Z forward space)
+      // Visual wheel spin (churns faster when spinning in slick mud!)
       if (isHandbrakeWheel && Math.abs(vLong) > 1.2) {
-        w.angularVel = 0; // Locked rear wheel skids visually on dirt!
+        w.angularVel = 0;
       } else {
         const rollingOmega = vLong / w.visual.radius;
-        const wheelspinExtra =
-          Math.abs(driveInput) > 0.6 && w.slipRatio > 0.82 ? driveInput * 8.0 : 0;
-        w.angularVel = rollingOmega + wheelspinExtra;
+        const spinBoost =
+          Math.abs(driveInput) > 0.45 && (w.slipRatio > 0.78 || (mudAmount > 0.4 && !this.lowGear))
+            ? driveInput * (8.0 + mudAmount * 14.0)
+            : 0;
+        w.angularVel = rollingOmega + spinBoost;
       }
       w.spinAngle += w.angularVel * dt;
     }
 
-    // 6. Subtle mid-air pitch/roll damping so tabletop jumps feel clean & controlled
     if (groundedCount === 0) {
       this.chassisBody.setAngularDamping(1.35);
     } else {
       this.chassisBody.setAngularDamping(0.45);
     }
-
-    // Capture post-step pose? Note: world.step() runs right after stepPhysics(),
-    // so capturePostStepPose() will read the updated translation/rotation!
   }
 
   public capturePostStepPose(): void {
@@ -679,14 +716,10 @@ export class PajeroVehicle {
     if (right.grounded) right.normalLoad = Math.max(0, right.normalLoad - arb);
   }
 
-  /**
-   * Smoothly interpolates visual chassis & 4 wheel assemblies for butter-smooth rendering.
-   */
   public syncVisuals(alpha: number): void {
     this.model.rootGroup.position.lerpVectors(this.prevPos, this.currPos, alpha);
     this.model.rootGroup.quaternion.slerpQuaternions(this.prevQuat, this.currQuat, alpha);
 
-    // Prevent visual tire polygon clipping through painted fender arch at extreme compression
     for (const w of this.wheels) {
       const maxVisualY = w.visual.modeledCenter.y + 0.088;
       const interpY = THREE.MathUtils.lerp(w.prevHubLocalY, w.currHubLocalY, alpha);
@@ -696,9 +729,6 @@ export class PajeroVehicle {
     }
   }
 
-  /**
-   * Rights the car smoothly above its current (x, z) position if flipped or stuck.
-   */
   public recoverFlip(groundHeight: number): void {
     const pos = this.chassisBody.translation();
     const euler = new THREE.Euler().setFromQuaternion(this.currQuat, 'YXZ');
@@ -719,9 +749,6 @@ export class PajeroVehicle {
     this.prevQuat.copy(flatQuat);
   }
 
-  /**
-   * Teleports and settles the vehicle cleanly onto `(x, z)` facing yaw `yawRad`.
-   */
   public respawnAt(x: number, groundHeight: number, z: number, yawRad = 0): void {
     const spawnY = groundHeight + 0.95;
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawRad);
@@ -760,6 +787,7 @@ export class PajeroVehicle {
   public getWheelTelemetry(): WheelTelemetry[] {
     return this.wheels.map((w) => ({
       id: w.visual.id,
+      isLeft: w.visual.isLeft,
       grounded: w.grounded,
       compression: w.prevCompression,
       compressionRatio: w.compressionRatio,
@@ -770,6 +798,9 @@ export class PajeroVehicle {
       contactNormal: w.contactNormal,
       steerAngle: w.steerAngle,
       spinAngle: w.spinAngle,
+      angularVel: w.angularVel,
+      surfaceWeights: w.surfaceWeights,
+      waterDepth: w.waterDepth,
     }));
   }
 }

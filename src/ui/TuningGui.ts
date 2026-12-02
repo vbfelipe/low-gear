@@ -1,12 +1,12 @@
+import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { DEFAULT_PAJERO_TUNING, PajeroVehicle, VehicleTuningParams } from '../vehicle/PajeroVehicle';
-import { Terrain } from '../terrain/Terrain';
-import {
-  encodeHeightmapToPngDataUrl,
-  generateProceduralHeightmap,
-  loadHeightmapFromImageUrl,
-  TerrainPreset,
-} from '../terrain/heightmap';
+import { Terrain, TerrainRenderMode } from '../terrain/Terrain';
+import { WaterPlane } from '../terrain/WaterPlane';
+import { TireDustSystem } from '../effects/TireDustSystem';
+import { FoliageSystem } from '../foliage/FoliageSystem';
+import { GrassField } from '../foliage/GrassField';
+import { DEFAULT_WATER_LEVEL } from '../terrain/heightmap';
 
 export interface TeleportTarget {
   label: string;
@@ -16,12 +16,11 @@ export interface TeleportTarget {
 }
 
 const TELEPORT_SPOTS: TeleportTarget[] = [
-  { label: 'Spawn Pad', x: 0, z: 0, yawDeg: 0 },
-  { label: 'Washboard Strip', x: 0, z: 18, yawDeg: 0 },
-  { label: 'Tabletop Jumps', x: 0, z: 66, yawDeg: 0 },
-  { label: 'Mogul Field', x: 24, z: 0, yawDeg: 90 },
-  { label: 'Crater Drift Bowl', x: -16, z: -60, yawDeg: -135 },
-  { label: 'East Climb Ridge', x: 84, z: 0, yawDeg: 90 },
+  { label: 'Spawn Clearing', x: 0, z: 0, yawDeg: 0 },
+  { label: 'North Valley Trail', x: 5, z: 36, yawDeg: -15 },
+  { label: 'Mud Puddle Hollow', x: -30, z: 28, yawDeg: -45 },
+  { label: 'East Ridge Climb', x: 58, z: 8, yawDeg: 75 },
+  { label: 'South Scenic Hills', x: 30, z: -26, yawDeg: 135 },
 ];
 
 type HandlingPresetKey = 'trail' | 'trophy' | 'crawler' | 'rally';
@@ -50,7 +49,7 @@ const HANDLING_PRESETS: Record<HandlingPresetKey, Partial<VehicleTuningParams> &
     springStiffness: 20500,
     dampingCompression: 2400,
     dampingRelaxation: 4400,
-    antiRollFront: 900, // Disconnected sway bar for maximum axle articulation!
+    antiRollFront: 900,
     antiRollRear: 800,
     rideHeightOffset: -0.06,
     frontGrip: 1.48,
@@ -82,40 +81,113 @@ export class TuningGui {
   constructor(
     vehicle: PajeroVehicle,
     terrain: Terrain,
+    waterPlane: WaterPlane,
+    foliage: FoliageSystem,
+    grassField: GrassField,
+    particles: TireDustSystem,
+    renderer: THREE.WebGLRenderer,
     callbacks: {
       onTeleport: (x: number, z: number, yawRad: number) => void;
-      onTerrainRebuilt: () => void;
-      onOpenFilePicker: () => void;
     }
   ) {
-    this.gui = new GUI({ title: 'Pajero & Terrain Tuning', width: 295 });
+    this.gui = new GUI({ title: 'Low-Gear Off-Road Tuning', width: 300 });
 
     const uiState = {
       handlingPreset: 'trail' as HandlingPresetKey,
-      terrainSource: 'png' as 'png' | TerrainPreset,
-      seed: 42,
-      heightScale: 1.0,
+      renderMode: 'textured' as TerrainRenderMode,
+      waterLevel: DEFAULT_WATER_LEVEL,
+      exposure: renderer.toneMappingExposure,
+      windStrength: foliage.config.windStrength,
       showGrid: true,
       showContours: true,
       wireframe: false,
-      teleportZone: 'Spawn Pad',
-      loadCustomPng: () => callbacks.onOpenFilePicker(),
-      exportPng: () => {
-        const url = encodeHeightmapToPngDataUrl(terrain.data);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'low-gear-heightmap.png';
-        a.click();
-      },
+      teleportZone: 'Spawn Clearing',
     };
 
-    // 1. Quick Presets & Teleport
-    const quickFolder = this.gui.addFolder('Quick Setup & Zones');
-    quickFolder
+    // 1. Foliage, Boulders & Wind (Open by default for Step 3 tuning!)
+    const foliageFolder = this.gui.addFolder('Foliage, Boulders & Wind');
+    foliageFolder
+      .add(foliage.config, 'treeDensity', 0.0, 1.0, 0.05)
+      .name('Tree Density')
+      .onChange(() => foliage.syncColliderStates());
+
+    foliageFolder
+      .add(foliage.config, 'treeLodDistance', 30, 160, 5)
+      .name('Tree LOD Dist (m)');
+
+    foliageFolder
+      .add(grassField, 'density', 0.0, 1.0, 0.05)
+      .name('3D Grass Density');
+
+    foliageFolder
+      .add(foliage.config, 'bouldersEnabled')
+      .name('Boulders')
+      .onChange(() => foliage.syncColliderStates());
+
+    foliageFolder
+      .add(uiState, 'windStrength', 0.0, 2.5, 0.05)
+      .name('Wind Strength')
+      .onChange((v: number) => {
+        foliage.config.windStrength = v;
+        grassField.windStrength = v;
+      });
+
+    // 2. Environment, Render Mode & Teleport
+    const envFolder = this.gui.addFolder('Environment & Zones');
+    envFolder
+      .add(uiState, 'renderMode', {
+        'Textured PBR (Splatmap)': 'textured',
+        'Graybox (Grid + Topo)': 'graybox',
+      })
+      .name('Render Mode')
+      .onChange((mode: TerrainRenderMode) => {
+        terrain.setVisualConfig({ renderMode: mode });
+      });
+
+    envFolder
+      .add(uiState, 'waterLevel', -1.60, -1.21, 0.01)
+      .name('Puddle Level (m)')
+      .onChange((lvl: number) => {
+        terrain.setWaterLevel(lvl, false);
+        waterPlane.setLevel(lvl);
+      })
+      .onFinishChange((lvl: number) => {
+        terrain.setWaterLevel(lvl, true);
+      });
+
+    envFolder
+      .add(
+        uiState,
+        'teleportZone',
+        TELEPORT_SPOTS.map((s) => s.label)
+      )
+      .name('Teleport To')
+      .onChange((label: string) => {
+        const spot = TELEPORT_SPOTS.find((s) => s.label === label);
+        if (spot) {
+          callbacks.onTeleport(spot.x, spot.z, (spot.yawDeg * Math.PI) / 180);
+        }
+      });
+
+    envFolder.add(particles, 'enabled').name('Tire Particles');
+    envFolder
+      .add(uiState, 'exposure', 0.55, 1.55, 0.02)
+      .name('HDR Exposure')
+      .onChange((v: number) => {
+        renderer.toneMappingExposure = v;
+      });
+    envFolder
+      .add(uiState, 'wireframe')
+      .name('Terrain Wireframe')
+      .onChange((v: boolean) => terrain.setVisualConfig({ wireframe: v }));
+
+    // 3. Vehicle Setup & Suspension
+    const suspFolder = this.gui.addFolder('Vehicle & Suspension');
+    suspFolder
       .add(uiState, 'handlingPreset', {
         'Balanced Trail 4x4 (Default)': 'trail',
         'Plush Trophy Desert': 'trophy',
-        'Rock Crawler (Flex + 4L)': 'crawler',
+        'Rock & Mud Crawler (4L)': 'crawler',
         'Rally Loose Dirt': 'rally',
       })
       .name('Setup Preset')
@@ -130,57 +202,32 @@ export class TuningGui {
         });
       });
 
-    quickFolder
-      .add(
-        uiState,
-        'teleportZone',
-        TELEPORT_SPOTS.map((s) => s.label)
-      )
-      .name('Teleport To')
-      .onChange((label: string) => {
-        const spot = TELEPORT_SPOTS.find((s) => s.label === label);
-        if (spot) {
-          callbacks.onTeleport(spot.x, spot.z, (spot.yawDeg * Math.PI) / 180);
-        }
-      });
-
-    // 2. Suspension Tuning (Open by default since Step 1 focuses on suspension feel!)
-    const suspFolder = this.gui.addFolder('Suspension');
-    suspFolder
-      .add(vehicle.params, 'springStiffness', 10000, 48000, 500)
-      .name('Spring (N/m)');
-    suspFolder
-      .add(vehicle.params, 'dampingCompression', 800, 7000, 50)
-      .name('Bump Damp');
-    suspFolder
-      .add(vehicle.params, 'dampingRelaxation', 1200, 9000, 50)
-      .name('Rebound Damp');
-    suspFolder
-      .add(vehicle.params, 'bumpStopStiffness', 10000, 120000, 1000)
-      .name('Bump Stop');
+    suspFolder.add(vehicle.params, 'springStiffness', 10000, 48000, 500).name('Spring (N/m)');
+    suspFolder.add(vehicle.params, 'dampingCompression', 800, 7000, 50).name('Bump Damp');
+    suspFolder.add(vehicle.params, 'dampingRelaxation', 1200, 9000, 50).name('Rebound Damp');
+    suspFolder.add(vehicle.params, 'bumpStopStiffness', 10000, 120000, 1000).name('Bump Stop');
     suspFolder
       .add(vehicle.params, 'rideHeightOffset', -0.09, 0.02, 0.005)
       .name('Stance Lift')
       .onChange(() => vehicle.syncMassProperties());
-    suspFolder
-      .add(vehicle.params, 'antiRollFront', 0, 12000, 200)
-      .name('Front Swaybar');
-    suspFolder
-      .add(vehicle.params, 'antiRollRear', 0, 12000, 200)
-      .name('Rear Swaybar');
+    suspFolder.add(vehicle.params, 'antiRollFront', 0, 12000, 200).name('Front Swaybar');
+    suspFolder.add(vehicle.params, 'antiRollRear', 0, 12000, 200).name('Rear Swaybar');
+    suspFolder.close();
 
-    // 3. Steering & Tires
-    const steerFolder = this.gui.addFolder('Steering & Grip');
+    // 4. Steering, Grip & Mud Physics
+    const steerFolder = this.gui.addFolder('Steering, Grip & Mud');
     steerFolder.add(vehicle.params, 'maxSteerDeg', 20, 44, 1).name('Low-Spd Steer°');
     steerFolder.add(vehicle.params, 'highSpeedSteerDeg', 8, 28, 1).name('Hi-Spd Steer°');
     steerFolder.add(vehicle.params, 'steerSpeed', 2.0, 10.0, 0.2).name('Steer Rate');
     steerFolder.add(vehicle.params, 'counterSteerAssist', 0, 0.7, 0.02).name('Slide Assist');
     steerFolder.add(vehicle.params, 'frontGrip', 0.6, 2.0, 0.02).name('Front Grip');
     steerFolder.add(vehicle.params, 'rearGrip', 0.6, 2.0, 0.02).name('Rear Grip');
+    steerFolder.add(vehicle.params, 'mudGripMult', 0.25, 1.0, 0.02).name('Mud Grip Mult');
+    steerFolder.add(vehicle.params, 'mudDrag', 0.0, 2.5, 0.05).name('Mud/Water Drag');
     steerFolder.add(vehicle.params, 'tireForceArmY', 0.08, 0.44, 0.01).name('Body Roll Arm');
     steerFolder.close();
 
-    // 4. Drivetrain
+    // 5. Drivetrain
     const driveFolder = this.gui.addFolder('4WD Drivetrain');
     driveFolder.add(vehicle, 'lowGear').name('Low-Gear (4L)').listen();
     driveFolder.add(vehicle.params, 'engineForce', 6000, 26000, 200).name('Engine Force');
@@ -191,71 +238,6 @@ export class TuningGui {
       .name('Vehicle Mass')
       .onChange(() => vehicle.syncMassProperties());
     driveFolder.close();
-
-    // 5. Graybox Terrain & Heightmap
-    const terrainFolder = this.gui.addFolder('Heightmap & Terrain');
-    const applyTerrainSource = async () => {
-      if (uiState.terrainSource === 'png') {
-        const hm = await loadHeightmapFromImageUrl('/heightmaps/offroad_graybox.png');
-        if (uiState.heightScale !== 1.0) {
-          for (let i = 0; i < hm.heights.length; i++) hm.heights[i] *= uiState.heightScale;
-        }
-        terrain.rebuild(hm);
-      } else {
-        const hm = generateProceduralHeightmap({
-          preset: uiState.terrainSource,
-          seed: uiState.seed,
-          heightScale: uiState.heightScale,
-        });
-        terrain.rebuild(hm);
-      }
-      callbacks.onTerrainRebuilt();
-    };
-
-    terrainFolder
-      .add(uiState, 'terrainSource', {
-        'Heightmap PNG (offroad_graybox.png)': 'png',
-        'Procedural: Off-Road Playground': 'playground',
-        'Procedural: Desert Dunes': 'dunes',
-        'Procedural: Mogul Field': 'moguls',
-        'Procedural: Rolling Hills': 'hills',
-      })
-      .name('Source')
-      .onChange(() => {
-        void applyTerrainSource();
-      });
-
-    terrainFolder
-      .add(uiState, 'seed', 1, 999, 1)
-      .name('Noise Seed')
-      .onFinishChange(() => {
-        if (uiState.terrainSource === 'png') uiState.terrainSource = 'playground';
-        void applyTerrainSource();
-      });
-
-    terrainFolder
-      .add(uiState, 'heightScale', 0.3, 2.2, 0.05)
-      .name('Elevation Scale')
-      .onFinishChange(() => {
-        void applyTerrainSource();
-      });
-
-    terrainFolder
-      .add(uiState, 'showGrid')
-      .name('1m / 10m Grid')
-      .onChange((v: boolean) => terrain.setVisualConfig({ showGrid: v }));
-    terrainFolder
-      .add(uiState, 'showContours')
-      .name('Topo Contours')
-      .onChange((v: boolean) => terrain.setVisualConfig({ showContours: v }));
-    terrainFolder
-      .add(uiState, 'wireframe')
-      .name('Wireframe')
-      .onChange((v: boolean) => terrain.setVisualConfig({ wireframe: v }));
-
-    terrainFolder.add(uiState, 'loadCustomPng').name('Load Custom PNG/JPG...');
-    terrainFolder.add(uiState, 'exportPng').name('Download Heightmap PNG');
-    terrainFolder.close();
   }
 
   public toggle(): void {

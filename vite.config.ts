@@ -10,12 +10,15 @@ export default defineConfig({
   },
   plugins: [
     {
-      name: 'copy-root-models',
+      name: 'copy-runtime-pajero-model',
       closeBundle() {
-        const srcModels = path.resolve(process.cwd(), 'models');
         const dstModels = path.resolve(process.cwd(), 'dist', 'models');
-        if (fs.existsSync(srcModels)) {
-          fs.cpSync(srcModels, dstModels, { recursive: true });
+        fs.mkdirSync(dstModels, { recursive: true });
+        for (const file of ['mitsubishi_pajero.glb', 'credits.txt']) {
+          const src = path.resolve(process.cwd(), 'models', file);
+          if (fs.existsSync(src)) {
+            fs.copyFileSync(src, path.join(dstModels, file));
+          }
         }
       },
     },
