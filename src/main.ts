@@ -18,9 +18,18 @@ import { TireDustSystem } from './effects/TireDustSystem';
 import { VehicleAudio } from './audio/VehicleAudio';
 import { TuningGui } from './ui/TuningGui';
 import { Minimap } from './ui/Minimap';
+import { TouchControls } from './ui/TouchControls';
+import {
+  assetUrl,
+  loadPerfOverlayEnabled,
+  loadTouchSteeringMode,
+  QualityManager,
+  QualityPreset,
+  savePerfOverlayEnabled,
+  saveTouchSteeringMode,
+  TouchSteeringMode,
+} from './config/QualityManager';
 
-const FIXED_DT = 1 / 120;
-const MAX_SUBSTEPS = 6;
 /** SVG tachometer 240° sweep arc length (r=88 -> circumference=552.92 -> 240/360 = 368.61) */
 const RPM_ARC_MAX_LEN = 368.61;
 const RPM_CIRCUMFERENCE = 552.92;
@@ -76,12 +85,23 @@ async function bootstrap(): Promise<void> {
     statusEl.textContent = text;
   };
 
-  // 1. Renderer & Scene Setup (ACES Filmic + Horizon Fog matching citrus_orchard_puresky_2k)
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
+  // 0. Centralized Mobile Detection & Quality Preset Manager
+  const qualityManager = new QualityManager();
+  const initialPreset = qualityManager.getPreset();
+  document.body.classList.toggle('is-mobile-device', qualityManager.isMobile);
+
+  const FIXED_DT = qualityManager.fixedDt;
+  const MAX_SUBSTEPS = qualityManager.maxSubsteps;
+
+  // 1. Renderer & Scene Setup (Skip expensive MSAA on Mobile Low tier)
+  const renderer = new THREE.WebGLRenderer({
+    antialias: initialPreset.tier !== 'low',
+    powerPreference: 'high-performance',
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, initialPreset.maxPixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = initialPreset.shadowMapType;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.96;
   appEl.appendChild(renderer.domElement);
@@ -97,12 +117,13 @@ async function bootstrap(): Promise<void> {
   const sunLight = new THREE.DirectionalLight(0xfff4df, 2.25);
   sunLight.position.copy(sunOffset);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(1024, 1024);
-  const shadowExtent = 34;
-  sunLight.shadow.camera.left = -shadowExtent;
-  sunLight.shadow.camera.right = shadowExtent;
-  sunLight.shadow.camera.top = shadowExtent;
-  sunLight.shadow.camera.bottom = -shadowExtent;
+  sunLight.shadow.mapSize.set(initialPreset.shadowMapSize, initialPreset.shadowMapSize);
+  let activeShadowExtent = initialPreset.shadowExtent;
+  let activeShadowMapSize = initialPreset.shadowMapSize;
+  sunLight.shadow.camera.left = -activeShadowExtent;
+  sunLight.shadow.camera.right = activeShadowExtent;
+  sunLight.shadow.camera.top = activeShadowExtent;
+  sunLight.shadow.camera.bottom = -activeShadowExtent;
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 230;
   sunLight.shadow.bias = -0.00035;
@@ -110,13 +131,13 @@ async function bootstrap(): Promise<void> {
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // 2. Initialize Rapier WASM + Load HDRI & PBR Textures in parallel
+  // 2. Initialize Rapier WASM + Load HDRI & PBR Textures in parallel (relative Capacitor-safe URLs)
   setProgress(18, 'Loading orchard HDRI sky, PBR textures & Rapier3D...');
-  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const maxAniso = Math.min(initialPreset.anisotropyCap, renderer.capabilities.getMaxAnisotropy());
 
   const [, , terrainTextures] = await Promise.all([
     RAPIER.init(),
-    loadHdriEnvironment(renderer, scene, '/assets/hdri/citrus_orchard_puresky_2k.hdr').catch(
+    loadHdriEnvironment(renderer, scene, assetUrl('assets/hdri/citrus_orchard_puresky_2k.hdr')).catch(
       (err) => {
         console.warn('HDRI load fallback:', err);
         scene.background = horizonFogColor;
@@ -151,7 +172,7 @@ async function bootstrap(): Promise<void> {
   setProgress(58, 'Loading trees, boulders, 3D grass & Pajero 4WD...');
   const [foliageSystem, pajeroModel] = await Promise.all([
     FoliageSystem.create(renderer, world, terrain),
-    loadPajeroModel('/models/mitsubishi_pajero.glb', (ratio) => {
+    loadPajeroModel(assetUrl('models/mitsubishi_pajero.glb'), (ratio) => {
       setProgress(62 + Math.round(ratio * 32), 'Loading Mitsubishi Pajero 4WD...');
     }),
   ]);
@@ -170,23 +191,85 @@ async function bootstrap(): Promise<void> {
   const tireParticles = new TireDustSystem();
   scene.add(tireParticles.mesh);
 
-  // 5. Web Audio Engine, Pause Menu State, Camera, Controls & Hidden-by-default Tuner
+  // 5. DOM References (HUD, Perf Pill, Pause Menu, Audio, WebGL Loss)
   const soundUnlockBadge = document.getElementById('sound-unlock-badge')!;
+  const soundUnlockText = document.getElementById('sound-unlock-text')!;
+  if (qualityManager.isMobile) {
+    soundUnlockText.textContent = 'Tap anywhere for engine & sound';
+  }
+
+  const perfOverlay = document.getElementById('perf-overlay')!;
+  const perfFpsEl = document.getElementById('perf-fps')!;
+  const perfMsEl = document.getElementById('perf-ms')!;
+  const perfCallsEl = document.getElementById('perf-calls')!;
+  const perfTrisEl = document.getElementById('perf-tris')!;
+  const perfTierEl = document.getElementById('perf-tier')!;
+
   const pauseOverlay = document.getElementById('pause-overlay')!;
   const btnResume = document.getElementById('btn-pause-resume')!;
-  const btnSettings = document.getElementById('btn-pause-settings')!;
-  const btnControls = document.getElementById('btn-pause-controls')!;
+  const btnQuality = document.getElementById('btn-pause-quality')!;
+  const pauseQualityPill = document.getElementById('pause-quality-pill')!;
   const btnSound = document.getElementById('btn-pause-sound')!;
   const pauseSoundPill = document.getElementById('pause-sound-pill')!;
+  const btnTouch = document.getElementById('btn-pause-touch')!;
+  const pauseTouchPill = document.getElementById('pause-touch-pill')!;
+  const btnSteerMode = document.getElementById('btn-pause-steer-mode')!;
+  const pauseSteerPill = document.getElementById('pause-steer-pill')!;
+  const btnPerf = document.getElementById('btn-pause-perf')!;
+  const pausePerfPill = document.getElementById('pause-perf-pill')!;
+  const btnControls = document.getElementById('btn-pause-controls')!;
+  const btnSettings = document.getElementById('btn-pause-settings')!;
   const pauseControlsPanel = document.getElementById('pause-controls-panel')!;
+  const pausePhysicsHzEl = document.getElementById('pause-physics-hz')!;
+  const webglLostOverlay = document.getElementById('webgl-lost-overlay')!;
+
+  pausePhysicsHzEl.textContent = `${qualityManager.physicsHz} Hz`;
 
   let isPaused = false;
+  let isBackgrounded = document.hidden;
+  let isContextLost = false;
+  let isPortraitBlocked = qualityManager.isMobile && window.innerHeight > window.innerWidth;
+  let perfOverlayEnabled = loadPerfOverlayEnabled();
   let tuningGui!: TuningGui;
+  let touchControls!: TouchControls;
+
+  const isSimulationHalted = () => isPaused || isBackgrounded || isContextLost || isPortraitBlocked;
 
   const syncSoundButtonUI = () => {
     const isOn = !vehicleAudio.mix.muted;
     pauseSoundPill.textContent = isOn ? 'ON' : 'OFF';
     pauseSoundPill.className = `sound-pill ${isOn ? 'on' : 'off'}`;
+  };
+
+  const syncTouchIndicators = () => {
+    if (touchControls) {
+      touchControls.syncIndicators(
+        vehicle.lowGear,
+        vehicle.fourWheelDrive,
+        vehicleCamera.getModeLabel()
+      );
+    }
+  };
+
+  const syncTouchUI = () => {
+    const enabled = touchControls.isEnabled();
+    const mode = touchControls.getSteerMode();
+    pauseTouchPill.textContent = enabled ? 'ON' : 'OFF';
+    pauseTouchPill.className = `sound-pill ${enabled ? 'on' : 'off'}`;
+    btnSteerMode.classList.toggle('hidden', !enabled);
+    pauseSteerPill.textContent =
+      mode === 'analog' ? 'Analog' : mode === 'slider' ? 'Slider' : 'Buttons';
+    soundUnlockText.textContent = enabled
+      ? 'Tap anywhere for engine & sound'
+      : 'Click or press any key for engine & sound';
+    tuningGui?.syncExternalState({ touchControls: enabled, touchSteerMode: mode });
+  };
+
+  const syncPerfOverlayUI = () => {
+    perfOverlay.classList.toggle('hidden', !perfOverlayEnabled);
+    pausePerfPill.textContent = perfOverlayEnabled ? 'ON' : 'OFF';
+    pausePerfPill.className = `sound-pill ${perfOverlayEnabled ? 'on' : 'off'}`;
+    tuningGui?.syncExternalState({ perfOverlay: perfOverlayEnabled });
   };
 
   const vehicleAudio = new VehicleAudio(() => {
@@ -195,10 +278,12 @@ async function bootstrap(): Promise<void> {
   });
 
   const unlockAudio = () => {
-    if (isPaused) return;
+    if (isSimulationHalted()) return;
     vehicleAudio.unlock();
     syncSoundButtonUI();
   };
+  // Reliable Android Chrome & Capacitor WebView first-touch audio unlock
+  window.addEventListener('touchstart', unlockAudio, { passive: true });
   window.addEventListener('pointerdown', unlockAudio);
   soundUnlockBadge.addEventListener('click', unlockAudio);
 
@@ -221,6 +306,10 @@ async function bootstrap(): Promise<void> {
   let lastTime = performance.now();
   let accumulator = 0;
 
+  const syncAudioPauseState = () => {
+    vehicleAudio.setPaused(isSimulationHalted());
+  };
+
   const setPaused = (paused: boolean) => {
     if (isPaused === paused) return;
     isPaused = paused;
@@ -231,7 +320,7 @@ async function bootstrap(): Promise<void> {
 
     if (paused) {
       inputManager.clearKeys();
-      vehicleAudio.setPaused(true);
+      syncAudioPauseState();
       pauseControlsPanel.classList.add('hidden');
       btnControls.classList.remove('active');
       btnSettings.classList.toggle('active', tuningGui.isVisible());
@@ -240,23 +329,35 @@ async function bootstrap(): Promise<void> {
       pauseControlsPanel.classList.add('hidden');
       btnSettings.classList.remove('active');
       btnControls.classList.remove('active');
-      // Reset clock & accumulator so resuming after a long pause causes zero physics jump
       lastTime = performance.now();
       accumulator = 0;
-      vehicleAudio.setPaused(false);
+      syncAudioPauseState();
     }
   };
 
   const actionCallbacks = {
-    isPaused: () => isPaused,
+    isPaused: () => isSimulationHalted(),
     onTogglePause: () => setPaused(!isPaused),
     onToggleLowGear: () => {
       vehicle.lowGear = !vehicle.lowGear;
+      // Engaging 4L crawler automatically engages 4WD (authentic Pajero Super Select transfer case)
+      if (vehicle.lowGear) vehicle.fourWheelDrive = true;
       vehicleAudio.playTransferClunk(vehicle.lowGear);
+      syncTouchIndicators();
+    },
+    onToggle4WD: () => {
+      vehicle.fourWheelDrive = !vehicle.fourWheelDrive;
+      // Disengaging 4WD shifts out of 4L into 2H Rear-Wheel Drive
+      if (!vehicle.fourWheelDrive && vehicle.lowGear) {
+        vehicle.lowGear = false;
+      }
+      vehicleAudio.playTransferClunk(vehicle.fourWheelDrive);
+      syncTouchIndicators();
     },
     onCycleCamera: () => {
       vehicleCamera.cycleMode();
       camModeLabel.textContent = vehicleCamera.getModeLabel();
+      syncTouchIndicators();
     },
     onRecoverFlip: () => {
       const p = vehicle.chassisBody.translation();
@@ -271,7 +372,7 @@ async function bootstrap(): Promise<void> {
       btnSettings.classList.toggle('active', open);
     },
     onToggleMute: () => {
-      if (!isPaused) vehicleAudio.unlock();
+      if (!isSimulationHalted()) vehicleAudio.unlock();
       vehicleAudio.toggleMute();
       syncSoundButtonUI();
     },
@@ -279,6 +380,68 @@ async function bootstrap(): Promise<void> {
   };
 
   const inputManager = new InputManager(actionCallbacks);
+
+  // Multi-Touch Controls (Auto-enabled on coarse-pointer/touch devices; toggleable on desktop)
+  touchControls = new TouchControls(
+    {
+      onTogglePause: actionCallbacks.onTogglePause,
+      onToggleLowGear: actionCallbacks.onToggleLowGear,
+      onToggle4WD: actionCallbacks.onToggle4WD,
+      onCycleCamera: actionCallbacks.onCycleCamera,
+      onRecoverFlip: actionCallbacks.onRecoverFlip,
+      onRespawn: actionCallbacks.onRespawn,
+      onUserInteraction: unlockAudio,
+    },
+    qualityManager.isMobile,
+    loadTouchSteeringMode()
+  );
+
+  inputManager.setTouchSource(
+    () => touchControls.getInputSnapshot(),
+    () => touchControls.clearAll()
+  );
+
+  // Apply Quality Preset live across Renderer, Shadows, Terrain, Foliage, Grass & Dust
+  const applyQualityPreset = (preset: QualityPreset) => {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
+
+    const shadowChanged =
+      renderer.shadowMap.type !== preset.shadowMapType ||
+      activeShadowMapSize !== preset.shadowMapSize ||
+      activeShadowExtent !== preset.shadowExtent;
+
+    activeShadowMapSize = preset.shadowMapSize;
+    activeShadowExtent = preset.shadowExtent;
+
+    if (shadowChanged) {
+      renderer.shadowMap.type = preset.shadowMapType;
+      sunLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+      sunLight.shadow.camera.left = -activeShadowExtent;
+      sunLight.shadow.camera.right = activeShadowExtent;
+      sunLight.shadow.camera.top = activeShadowExtent;
+      sunLight.shadow.camera.bottom = -activeShadowExtent;
+      sunLight.shadow.camera.updateProjectionMatrix();
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+      renderer.shadowMap.needsUpdate = true;
+    }
+
+    terrain.setSimpleMode(preset.terrainSimpleMode);
+    foliageSystem.applyQuality({
+      treeDensity: preset.treeDensity,
+      treeLodDistance: preset.treeLodDistance,
+      treeMaxDist: preset.treeMaxDist,
+      treeCastShadow: preset.treeCastShadow,
+    });
+    grassField.applyQuality(preset.grassDensity, preset.grassRadius);
+    tireParticles.setMaxActiveParticles(preset.maxParticles);
+
+    pauseQualityPill.textContent = qualityManager.getDisplayBadge();
+    perfTierEl.textContent = preset.tier === 'low' ? 'LOW' : preset.tier === 'medium' ? 'MED' : 'HIGH';
+    tuningGui?.syncExternalState({ quality: qualityManager.getPreference() });
+  };
 
   tuningGui = new TuningGui(
     vehicle,
@@ -289,17 +452,69 @@ async function bootstrap(): Promise<void> {
     tireParticles,
     vehicleAudio,
     renderer,
+    qualityManager,
     {
       onTeleport: teleportTo,
       onMuteChanged: syncSoundButtonUI,
+      onTouchControlsToggle: (enabled: boolean) => {
+        touchControls.setEnabled(enabled);
+        syncTouchUI();
+        updateViewportLayout();
+      },
+      onTouchSteerModeChange: (mode: TouchSteeringMode) => {
+        touchControls.setSteerMode(mode);
+        saveTouchSteeringMode(mode);
+        syncTouchUI();
+      },
+      onPerfOverlayToggle: (enabled: boolean) => {
+        perfOverlayEnabled = enabled;
+        savePerfOverlayEnabled(enabled);
+        syncPerfOverlayUI();
+      },
+      getTouchControlsEnabled: () => touchControls.isEnabled(),
+      getTouchSteerMode: () => touchControls.getSteerMode(),
+      getPerfOverlayEnabled: () => perfOverlayEnabled,
     }
   );
+
+  qualityManager.onChange((preset) => applyQualityPreset(preset));
+  applyQualityPreset(initialPreset);
 
   // Pause Menu Button Actions
   btnResume.addEventListener('click', () => {
     setPaused(false);
     vehicleAudio.unlock();
     syncSoundButtonUI();
+  });
+
+  btnQuality.addEventListener('click', () => {
+    qualityManager.cyclePreference();
+  });
+
+  btnSound.addEventListener('click', () => {
+    vehicleAudio.toggleMute();
+    syncSoundButtonUI();
+  });
+
+  btnTouch.addEventListener('click', () => {
+    touchControls.setEnabled(!touchControls.isEnabled());
+    syncTouchUI();
+    updateViewportLayout();
+  });
+
+  btnSteerMode.addEventListener('click', () => {
+    const order: TouchSteeringMode[] = ['buttons', 'slider', 'analog'];
+    const idx = order.indexOf(touchControls.getSteerMode());
+    const next = order[(idx + 1) % order.length];
+    touchControls.setSteerMode(next);
+    saveTouchSteeringMode(next);
+    syncTouchUI();
+  });
+
+  btnPerf.addEventListener('click', () => {
+    perfOverlayEnabled = !perfOverlayEnabled;
+    savePerfOverlayEnabled(perfOverlayEnabled);
+    syncPerfOverlayUI();
   });
 
   btnSettings.addEventListener('click', () => {
@@ -327,27 +542,106 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  btnSound.addEventListener('click', () => {
-    vehicleAudio.toggleMute();
-    syncSoundButtonUI();
-  });
-
-  // Continuous Responsive Viewport & Corner HUD Scaling
+  // Continuous Responsive Viewport, DPR Cap & Mobile/Desktop Corner HUD Scaling
   const updateViewportLayout = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const preset = qualityManager.getPreset();
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
     renderer.setSize(w, h);
     vehicleCamera.setAspect(w / Math.max(1, h));
 
-    // Smooth unified corner HUD scale by both width and height —
-    // keeps the minimap + header and dial locked in exact proportion at every window size.
+    // Desktop corner HUD scale (bottom-left unified minimap & bottom-right Forza dial)
     const hudScale = THREE.MathUtils.clamp(Math.min(w / 840, h / 600), 0.46, 1.0);
     document.documentElement.style.setProperty('--hud-scale', hudScale.toFixed(3));
+
+    // Mobile landscape HUD scale (upper-left minimap & upper-right dial clear of bottom thumbs)
+    const mobileHudScale = THREE.MathUtils.clamp(Math.min(w / 1080, h / 650), 0.46, 0.72);
+    document.documentElement.style.setProperty('--mobile-hud-scale', mobileHudScale.toFixed(3));
+
+    // Pause simulation cleanly while a mobile device is held in portrait orientation
+    const wasBlocked = isPortraitBlocked;
+    isPortraitBlocked = qualityManager.isMobile && h > w;
+    if (wasBlocked !== isPortraitBlocked) {
+      if (isPortraitBlocked) {
+        inputManager.clearKeys();
+      } else {
+        lastTime = performance.now();
+        accumulator = 0;
+      }
+      syncAudioPauseState();
+    }
   };
 
   updateViewportLayout();
   window.addEventListener('resize', updateViewportLayout);
+  window.addEventListener('orientationchange', () => {
+    setTimeout(updateViewportLayout, 80);
+  });
+
+  // Mobile App Lifecycle: Suspend audio & halt render/physics immediately when backgrounded/locked
+  const handleBackground = () => {
+    isBackgrounded = true;
+    inputManager.clearKeys();
+    syncAudioPauseState();
+  };
+
+  const handleForeground = () => {
+    if (document.hidden) return;
+    isBackgrounded = false;
+    lastTime = performance.now();
+    accumulator = 0;
+    syncAudioPauseState();
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      handleBackground();
+    } else {
+      handleForeground();
+    }
+  });
+  window.addEventListener('pagehide', handleBackground);
+  window.addEventListener('pageshow', handleForeground);
+  window.addEventListener('blur', () => {
+    inputManager.clearKeys();
+    if (qualityManager.isMobile) {
+      handleBackground();
+    }
+  });
+  window.addEventListener('focus', () => {
+    if (qualityManager.isMobile) {
+      handleForeground();
+    }
+  });
+
+  // WebGL Context Loss & Restoration Recovery (prevents black screen after Android app-switching)
+  renderer.domElement.addEventListener(
+    'webglcontextlost',
+    (e) => {
+      e.preventDefault();
+      isContextLost = true;
+      inputManager.clearKeys();
+      syncAudioPauseState();
+      webglLostOverlay.classList.remove('hidden');
+    },
+    false
+  );
+
+  renderer.domElement.addEventListener(
+    'webglcontextrestored',
+    () => {
+      isContextLost = false;
+      webglLostOverlay.classList.add('hidden');
+      renderer.shadowMap.needsUpdate = true;
+      lastTime = performance.now();
+      accumulator = 0;
+      updateViewportLayout();
+      syncAudioPauseState();
+    },
+    false
+  );
 
   // HUD DOM elements
   const hudFps = document.getElementById('hud-fps')!;
@@ -379,6 +673,8 @@ async function bootstrap(): Promise<void> {
     vehicleAudio,
     tireParticles,
     minimap,
+    touchControls,
+    qualityManager,
     camera: vehicleCamera,
     teleportTo,
     setPaused,
@@ -387,24 +683,36 @@ async function bootstrap(): Promise<void> {
   setProgress(100, 'Ready!');
   overlayEl.classList.add('hidden');
   syncSoundButtonUI();
+  syncTouchUI();
+  syncPerfOverlayUI();
+  syncTouchIndicators();
 
-  // 6. Main Fixed-Timestep Simulation + Render Loop (100% Frozen when Paused!)
+  // 6. Main Fixed-Timestep Simulation + Render Loop
   let fpsFrames = 0;
   let fpsTimer = 0;
+  let smoothedFrameMs = 16.6;
   const chassisVelVec = new THREE.Vector3();
 
   const animate = (now: number) => {
     requestAnimationFrame(animate);
 
-    const rawDt = (now - lastTime) / 1000;
-    const frameDt = Math.min(0.05, Math.max(0.0005, rawDt));
+    // Halt completely when app is backgrounded, screen-locked, portrait-blocked, or WebGL context lost
+    if (isBackgrounded || isContextLost || isPortraitBlocked) {
+      lastTime = now;
+      return;
+    }
+
+    const rawDt = Math.max(0.0005, (now - lastTime) / 1000);
+    // Strict dt clamp (<= 50ms) prevents spiral-of-death or suspension explosions on mobile hitches
+    const frameDt = Math.min(0.05, rawDt);
     lastTime = now;
+    smoothedFrameMs = THREE.MathUtils.lerp(smoothedFrameMs, rawDt * 1000, 0.12);
 
     // Poll gamepad Start button even while paused
-    const inputState = inputManager.sample(actionCallbacks);
+    const inputState = inputManager.sample(actionCallbacks, frameDt);
 
     if (isPaused) {
-      // Everything frozen: render static frame so live Settings Tuner tweaks remain visible behind blur!
+      // Render static frame so live Dev Tuning tweaks preview behind blur
       renderer.render(scene, vehicleCamera.camera);
       return;
     }
@@ -416,6 +724,13 @@ async function bootstrap(): Promise<void> {
     if (fpsTimer >= 0.4) {
       const fps = Math.round(fpsFrames / fpsTimer);
       hudFps.textContent = `${fps} FPS`;
+      if (perfOverlayEnabled) {
+        perfFpsEl.textContent = `${fps} FPS`;
+        perfMsEl.textContent = `${smoothedFrameMs.toFixed(1)}ms`;
+        perfCallsEl.textContent = `${renderer.info.render.calls} DC`;
+        const trisK = renderer.info.render.triangles / 1000;
+        perfTrisEl.textContent = `${trisK >= 100 ? Math.round(trisK) : trisK.toFixed(1)}k \u25B3`;
+      }
       fpsFrames = 0;
       fpsTimer = 0;
     }
@@ -448,7 +763,7 @@ async function bootstrap(): Promise<void> {
     grassField.update(frameDt, carVisualPos, terrain);
     foliageSystem.update(frameDt, vehicleCamera.camera);
 
-    const texelWorld = (shadowExtent * 2) / 1024;
+    const texelWorld = (activeShadowExtent * 2) / activeShadowMapSize;
     const snappedX = Math.round(carVisualPos.x / texelWorld) * texelWorld;
     const snappedZ = Math.round(carVisualPos.z / texelWorld) * texelWorld;
     sunLight.target.position.set(snappedX, carVisualPos.y, snappedZ);
@@ -464,7 +779,7 @@ async function bootstrap(): Promise<void> {
     tireParticles.update(frameDt, telemetry, carVisualQuat, chassisVelVec, terrain.waterLevel);
     vehicleAudio.update(frameDt, vehicle, inputState, telemetry);
 
-    // Update Forza-inspired Bottom-Right Dial (Speed, RPM Arc + Needle, Gear, 4H/4L)
+    // Update Forza-inspired Dial (Speed, RPM Arc + Needle, Gear, 4H/4L)
     hudSpeed.textContent = `${Math.round(vehicle.getSpeedKmh())}`;
     hudRpm.textContent = `${Math.round(vehicleAudio.rpm)} RPM`;
 
@@ -476,11 +791,12 @@ async function bootstrap(): Promise<void> {
     const needleDeg = -120 + rpmFrac * 240;
     hudRpmNeedle.setAttribute('transform', `rotate(${needleDeg.toFixed(1)} 110 110)`);
 
-    hudRange.textContent = vehicle.lowGear ? '4L' : '4H';
-    hudRange.className = `dial-range ${vehicle.lowGear ? 'mode-4l' : 'mode-4h'}`;
+    const rangeLabel = vehicle.getDriveRangeLabel();
+    hudRange.textContent = rangeLabel;
+    hudRange.className = `dial-range mode-${rangeLabel.toLowerCase()}`;
     hudGear.textContent = vehicleAudio.gearDisplay;
 
-    // Update Bottom-Left Minimap + Zone + Surface
+    // Update Unified Minimap + Zone + Surface
     minimap.update(carVisualPos, carVisualQuat);
     hudZone.textContent = describeRollingHillsZone(carVisualPos.x, carVisualPos.z, carVisualPos.y);
 

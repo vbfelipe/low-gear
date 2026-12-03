@@ -65,7 +65,7 @@ export class WaterPlane {
       depthWrite: false,
     });
 
-    material.customProgramCacheKey = () => 'lowgear-localized-puddles-v3';
+    material.customProgramCacheKey = () => 'lowgear-localized-puddles-v4-mobile';
 
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.uniforms.uTime;
@@ -95,8 +95,11 @@ export class WaterPlane {
           varying vec3 vWaterViewX;
           varying vec3 vWaterViewZ;
 
+          // Mobile mediump-safe hash (avoids sin()*43758.5453 half-float overflow on Adreno/Mali GPUs)
           float puddleHash(vec2 p) {
-            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+            vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+            p3 += dot(p3, p3.yzx + 33.33);
+            return fract((p3.x + p3.y) * p3.z);
           }
 
           float puddleNoise(vec2 p) {

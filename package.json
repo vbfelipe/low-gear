@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:mobile": "vite --host",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "optimize:foliage": "node scripts/optimize-foliage.mjs",

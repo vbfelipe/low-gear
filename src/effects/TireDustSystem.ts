@@ -33,6 +33,7 @@ export class TireDustSystem {
 
   private readonly particles: SurfaceParticle[] = [];
   private readonly maxCount = 220;
+  private activeBudget = 220;
   private cursor = 0;
   private emitAcc = [0, 0, 0, 0];
   private prevGrounded = [true, true, true, true];
@@ -79,6 +80,23 @@ export class TireDustSystem {
     }
   }
 
+  /**
+   * Caps active particle count for mobile Low/Medium presets without recreating GPU buffers.
+   */
+  public setMaxActiveParticles(count: number): void {
+    const clamped = THREE.MathUtils.clamp(Math.floor(count), 16, this.maxCount);
+    if (clamped < this.activeBudget) {
+      for (let i = clamped; i < this.maxCount; i++) {
+        this.particles[i].active = false;
+        this.mesh.setMatrixAt(i, this._zeroScale);
+      }
+      this.mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.activeBudget = clamped;
+    this.cursor = this.cursor % this.activeBudget;
+    this.mesh.count = this.activeBudget;
+  }
+
   private spawn(
     kind: ParticleKind,
     origin: THREE.Vector3,
@@ -90,7 +108,7 @@ export class TireDustSystem {
     drag: number
   ): void {
     const idx = this.cursor;
-    this.cursor = (this.cursor + 1) % this.maxCount;
+    this.cursor = (this.cursor + 1) % this.activeBudget;
     const p = this.particles[idx];
 
     p.active = true;
@@ -276,7 +294,7 @@ export class TireDustSystem {
     }
 
     // Advance active particles
-    for (let i = 0; i < this.maxCount; i++) {
+    for (let i = 0; i < this.activeBudget; i++) {
       const p = this.particles[i];
       if (!p.active) continue;
 

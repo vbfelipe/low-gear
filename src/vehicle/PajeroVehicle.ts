@@ -139,6 +139,7 @@ export class PajeroVehicle {
   public readonly params: VehicleTuningParams;
 
   public lowGear = false;
+  public fourWheelDrive = true;
   public gearLabel: 'D' | 'N' | 'R' = 'N';
   public steerInputSmoothed = 0;
 
@@ -448,7 +449,9 @@ export class PajeroVehicle {
         w.currentLength = THREE.MathUtils.clamp(bestLength, minLen, restLen);
         const compression = restLen - w.currentLength;
         const rawSuspVel = (compression - w.prevCompression) / dt;
-        w.filteredSuspVel = THREE.MathUtils.lerp(w.filteredSuspVel, rawSuspVel, 0.55);
+        // Frame-rate-independent damper filter so 60 Hz mobile & 120 Hz desktop feel identical
+        const filterAlpha = 1 - Math.exp(-95 * dt);
+        w.filteredSuspVel = THREE.MathUtils.lerp(w.filteredSuspVel, rawSuspVel, filterAlpha);
         w.prevCompression = compression;
         w.compressionRatio = THREE.MathUtils.clamp(compression / (restLen - minLen), 0, 1);
 
@@ -476,7 +479,8 @@ export class PajeroVehicle {
         const fDamper = THREE.MathUtils.clamp(damperCoeff * w.filteredSuspVel, -9000, 16000);
 
         const slopeAlign = THREE.MathUtils.clamp(w.contactNormal.dot(this._chassisUp), 0.35, 1.0);
-        w.normalLoad = Math.max(0, (fSpring + fBump + fDamper) * slopeAlign);
+        const maxSafeLoad = this.params.mass * 9.81 * 2.8;
+        w.normalLoad = THREE.MathUtils.clamp((fSpring + fBump + fDamper) * slopeAlign, 0, maxSafeLoad);
       } else {
         w.grounded = false;
         w.currentLength = Math.min(restLen, w.currentLength + 2.4 * dt);
@@ -553,8 +557,17 @@ export class PajeroVehicle {
       const mudAmount = sw.mud;
       const submergeDepth = THREE.MathUtils.clamp(w.waterDepth, 0, 0.55);
 
-      // 5c. Longitudinal Force (4WD Drive + Viscous Mud/Water Drag + Brakes + 4L Hill-Hold)
-      const torqueSplit = this.lowGear ? 0.25 : w.visual.isFront ? 0.22 : 0.28;
+      // 5c. Longitudinal Force (2WD RWD vs 4WD Drive + Viscous Mud/Water Drag + Brakes + 4L Hill-Hold)
+      const isDrivenWheel = this.fourWheelDrive || this.lowGear || !w.visual.isFront;
+      const torqueSplit = !isDrivenWheel
+        ? 0
+        : this.lowGear
+          ? 0.25
+          : this.fourWheelDrive
+            ? w.visual.isFront
+              ? 0.22
+              : 0.28
+            : 0.48;
       let fLong = totalEngineForce * torqueSplit;
 
       // Viscous rolling drag in thick mud & hydrodynamic resistance in puddles
@@ -769,6 +782,25 @@ export class PajeroVehicle {
       w.angularVel = 0;
       w.filteredSuspVel = 0;
     }
+  }
+
+  /**
+   * Returns current forward speed along chassis +Z axis in m/s (positive = forward, negative = reverse).
+   */
+  public getForwardSpeedMs(): number {
+    const lv = this.chassisBody.linvel();
+    const rq = this.chassisBody.rotation();
+    this._bodyQuat.set(rq.x, rq.y, rq.z, rq.w);
+    this._chassisForward.set(0, 0, 1).applyQuaternion(this._bodyQuat);
+    return lv.x * this._chassisForward.x + lv.y * this._chassisForward.y + lv.z * this._chassisForward.z;
+  }
+
+  /**
+   * Returns short drivetrain range label: 2H (RWD), 4H (4WD High), or 4L (4WD Low Crawler).
+   */
+  public getDriveRangeLabel(): '2H' | '4H' | '4L' {
+    if (this.lowGear) return '4L';
+    return this.fourWheelDrive ? '4H' : '2H';
   }
 
   public getSpeedKmh(): number {

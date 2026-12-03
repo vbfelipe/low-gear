@@ -12,6 +12,7 @@ export class VehicleCamera {
   private orbitPitch = 0.24; // radians above horizon
   private distance = 6.8;
   private isPointerDown = false;
+  private activePointerId: number | null = null;
   private lastPointerX = 0;
   private lastPointerY = 0;
   private manualOverrideTimer = 0;
@@ -31,27 +32,40 @@ export class VehicleCamera {
     this.setAspect(aspect);
 
     domElement.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.button !== 2) return;
+      // Allow single-finger touch orbit on open canvas or left/right mouse drag
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+      if (this.activePointerId !== null) return;
       this.isPointerDown = true;
+      this.activePointerId = e.pointerId;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
       this.manualOverrideTimer = 2.6;
     });
 
     window.addEventListener('pointermove', (e) => {
-      if (!this.isPointerDown) return;
+      if (!this.isPointerDown || e.pointerId !== this.activePointerId) return;
       const dx = e.clientX - this.lastPointerX;
       const dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
 
-      this.orbitYaw -= dx * 0.0055;
-      this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + dy * 0.0045, -0.05, 1.15);
+      const sens = e.pointerType === 'touch' ? 0.0068 : 0.0055;
+      this.orbitYaw -= dx * sens;
+      this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + dy * (sens * 0.82), -0.05, 1.15);
       this.manualOverrideTimer = 2.6;
     });
 
-    window.addEventListener('pointerup', () => {
+    const releasePointer = (e: PointerEvent) => {
+      if (e.pointerId !== this.activePointerId) return;
       this.isPointerDown = false;
+      this.activePointerId = null;
+    };
+
+    window.addEventListener('pointerup', releasePointer);
+    window.addEventListener('pointercancel', releasePointer);
+    window.addEventListener('blur', () => {
+      this.isPointerDown = false;
+      this.activePointerId = null;
     });
 
     domElement.addEventListener(

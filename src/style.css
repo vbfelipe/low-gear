@@ -4,6 +4,11 @@
   --text-main: #f8fafc;
   --text-muted: rgba(241, 245, 249, 0.72);
   --hud-scale: 1;
+  --mobile-hud-scale: 0.62;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
   font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
 }
 
@@ -12,6 +17,9 @@
   margin: 0;
   padding: 0;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -20,17 +28,25 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   background: #14171c;
   color: var(--text-main);
 }
 
 canvas {
   display: block;
+  touch-action: none;
 }
 
 #app > canvas {
   width: 100%;
   height: 100%;
+  touch-action: none;
+}
+
+.hidden {
+  display: none !important;
 }
 
 /* Loading Overlay */
@@ -104,16 +120,16 @@ kbd {
 /* Subtle Audio Unlock Prompt */
 #sound-unlock-badge {
   position: fixed;
-  top: clamp(12px, 2.2vh, 16px);
+  top: calc(var(--safe-top) + clamp(12px, 2.2vh, 16px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 25;
   max-width: calc(100vw - 28px);
   padding: 7px 14px;
   border-radius: 999px;
-  background: rgba(12, 16, 22, 0.52);
+  background: rgba(12, 16, 22, 0.56);
   backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   font-size: clamp(11px, 1.5vw, 12px);
   font-weight: 600;
   color: var(--text-main);
@@ -124,13 +140,51 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+  touch-action: manipulation;
   transition: opacity 0.35s ease, transform 0.35s ease;
 }
 
 #sound-unlock-badge.hidden {
+  display: flex !important;
   opacity: 0;
   transform: translate(-50%, -8px);
   pointer-events: none;
+}
+
+/* Toggleable Performance Benchmark Pill (FPS, ms, Draw Calls, Tris, Quality Tier) */
+#perf-overlay {
+  position: fixed;
+  top: calc(var(--safe-top) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(10, 14, 20, 0.62);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: clamp(10px, 1.4vw, 11px);
+  font-weight: 700;
+  color: rgba(248, 250, 252, 0.94);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-sep {
+  opacity: 0.35;
+}
+
+.perf-tier {
+  color: var(--accent-low);
+}
+
+body.touch-mode #sound-unlock-badge {
+  top: calc(var(--safe-top) + 52px);
 }
 
 .sound-dot {
@@ -142,11 +196,11 @@ kbd {
   box-shadow: 0 0 8px var(--accent-low);
 }
 
-/* Ultra-minimal ESC whisper */
+/* Ultra-minimal ESC whisper (Desktop only; touch mode uses top-left MENU pill) */
 #esc-whisper {
   position: fixed;
-  top: clamp(10px, 2vh, 16px);
-  left: clamp(12px, 2vw, 18px);
+  top: calc(var(--safe-top) + clamp(10px, 2vh, 16px));
+  left: calc(var(--safe-left) + clamp(12px, 2vw, 18px));
   z-index: 10;
   font-size: 11px;
   font-weight: 600;
@@ -161,9 +215,16 @@ kbd {
   transition: opacity 0.2s ease;
 }
 
+body.touch-mode #esc-whisper,
+body.touch-mode .desktop-only-kbd {
+  display: none;
+}
+
 body.paused #esc-whisper,
-body.paused #in-game-hud {
-  opacity: 0.18;
+body.paused #in-game-hud,
+body.paused #touch-controls {
+  opacity: 0.15;
+  pointer-events: none;
 }
 
 /* =========================================================================
@@ -181,8 +242,8 @@ body.paused #in-game-hud {
 /* Bottom-Left: Unified Minimap Widget (Zone + Surface permanently centered above radar) */
 .hud-left-cluster {
   position: absolute;
-  left: clamp(12px, 2.2vw, 24px);
-  bottom: clamp(12px, 2.2vh, 22px);
+  left: calc(var(--safe-left) + clamp(12px, 2.2vw, 24px));
+  bottom: calc(var(--safe-bottom) + clamp(12px, 2.2vh, 22px));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -258,27 +319,464 @@ body.paused #in-game-hud {
 /* Bottom-Right: Forza Translucent Tachometer & Speedometer Dial */
 .hud-right-cluster {
   position: absolute;
-  right: clamp(12px, 2.2vw, 26px);
-  bottom: clamp(12px, 2.2vh, 22px);
+  right: calc(var(--safe-right) + clamp(12px, 2.2vw, 26px));
+  bottom: calc(var(--safe-bottom) + clamp(12px, 2.2vh, 22px));
   display: flex;
   align-items: flex-end;
   transform: scale(var(--hud-scale));
   transform-origin: bottom right;
 }
 
-/* Forza-Style Circular Translucent Dial */
+/* =========================================================================
+   MOBILE / TOUCH MODE HUD REFLOW
+   Moves Minimap to Upper-Left & Speedometer to Upper-Right so bottom corners
+   remain 100% clear for left-thumb steering & right-thumb pedals!
+   ========================================================================= */
+body.touch-mode .hud-left-cluster {
+  top: calc(var(--safe-top) + 60px);
+  left: calc(var(--safe-left) + 12px);
+  bottom: auto;
+  transform: scale(var(--mobile-hud-scale));
+  transform-origin: top left;
+}
+
+body.touch-mode .hud-right-cluster {
+  top: calc(var(--safe-top) + 8px);
+  right: calc(var(--safe-right) + 10px);
+  bottom: auto;
+  transform: scale(var(--mobile-hud-scale));
+  transform-origin: top right;
+}
+
+/* =========================================================================
+   GAME-GRADE OFF-ROAD MULTI-TOUCH CONTROLS (Forged Metallic Translucent UI)
+   ========================================================================= */
+#touch-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  touch-action: none;
+  transition: opacity 0.2s ease;
+}
+
+/* Top-Left Off-Road Icon Bar (Pause, HI/LO, 4WD, Camera, Reset) */
+.tc-top-bar {
+  position: absolute;
+  top: calc(var(--safe-top) + 10px);
+  left: calc(var(--safe-left) + 12px);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.tc-icon-btn {
+  width: clamp(36px, 5.4vw, 44px);
+  height: clamp(36px, 5.4vw, 44px);
+  padding: 5px;
+  border-radius: 11px;
+  border: 2px solid rgba(15, 23, 42, 0.78);
+  background: linear-gradient(180deg, rgba(214, 222, 232, 0.42) 0%, rgba(78, 88, 102, 0.40) 54%, rgba(28, 36, 46, 0.54) 100%);
+  backdrop-filter: blur(6px);
+  color: rgba(248, 250, 252, 0.94);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 0 0 1.4px rgba(255, 255, 255, 0.44), 0 4px 12px rgba(0, 0, 0, 0.34);
+  cursor: pointer;
+  touch-action: none;
+  transition: transform 0.08s ease, background 0.1s ease;
+}
+
+.tc-icon-btn svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+
+.tc-icon-btn.pressed,
+.tc-icon-btn:active {
+  transform: scale(0.92);
+  background: linear-gradient(180deg, rgba(236, 242, 248, 0.54) 0%, rgba(110, 122, 138, 0.52) 55%, rgba(44, 52, 64, 0.64) 100%);
+}
+
+/* HI / LO Shifter Glyph States (ONLY the icon changes color; border stays clean neutral metal) */
+.tc-range-btn {
+  width: clamp(42px, 6.2vw, 50px);
+}
+
+.tc-range-btn text {
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.tc-range-btn.mode-4h .tc-range-hi {
+  fill: #93c5fd;
+}
+
+.tc-range-btn.mode-4h .tc-range-lo {
+  fill: rgba(255, 255, 255, 0.36);
+}
+
+.tc-range-btn.mode-4h .tc-shifter-knob {
+  fill: #93c5fd;
+  transform: translateY(-1px);
+}
+
+.tc-range-btn.mode-4l .tc-range-hi {
+  fill: rgba(255, 255, 255, 0.34);
+}
+
+.tc-range-btn.mode-4l .tc-range-lo {
+  fill: #fde047;
+}
+
+.tc-range-btn.mode-4l .tc-shifter-knob {
+  fill: #fde047;
+  transform: translateY(11px);
+}
+
+/* 4WD / 2WD Chassis Drivetrain Glyph States (ONLY the icon lights up; border stays clean neutral metal) */
+.tc-4wd-btn .tc-wheel-rear {
+  fill: #4ade80;
+  stroke: rgba(15, 23, 42, 0.78);
+  stroke-width: 1.2;
+}
+
+.tc-4wd-btn.is-4wd .tc-wheel-front,
+.tc-4wd-btn.is-4wd .tc-tcase-hub {
+  fill: #4ade80;
+  stroke: rgba(15, 23, 42, 0.78);
+  stroke-width: 1.2;
+}
+
+.tc-4wd-btn.is-4wd .tc-front-drive {
+  stroke: #86efac;
+}
+
+.tc-4wd-btn.is-2wd .tc-wheel-front {
+  fill: rgba(255, 255, 255, 0.16);
+  stroke: rgba(255, 255, 255, 0.58);
+  stroke-width: 1.2;
+}
+
+.tc-4wd-btn.is-2wd .tc-tcase-hub {
+  fill: rgba(255, 255, 255, 0.38);
+}
+
+.tc-4wd-btn.is-2wd .tc-front-drive {
+  stroke: rgba(255, 255, 255, 0.34);
+}
+
+/* Bottom-Left Steering Zone */
+.tc-steer-zone {
+  position: absolute;
+  left: calc(var(--safe-left) + clamp(12px, 2.4vw, 26px));
+  bottom: calc(var(--safe-bottom) + clamp(12px, 2.8vh, 24px));
+  pointer-events: auto;
+}
+
+/* Mode 1: Circular Double-Ring Metallic Arrows (Offroad Outlaws style) */
+.tc-steer-buttons {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 2vw, 18px);
+}
+
+.tc-arrow-disc {
+  width: clamp(68px, 11.5vw, 94px);
+  height: clamp(68px, 11.5vw, 94px);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.38));
+  transition: transform 0.07s ease;
+}
+
+.tc-arrow-disc svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tc-arrow-disc.pressed {
+  transform: scale(0.92);
+}
+
+.tc-arrow-disc.pressed .tc-arrow-glyph {
+  fill: #ffffff;
+}
+
+/* Mode 2: Forged Metallic Steering Slider (matching exact HUD material design) */
+.tc-slider-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.tc-slider-track {
+  position: relative;
+  width: clamp(174px, 27vw, 228px);
+  height: clamp(60px, 14.5vh, 76px);
+  border-radius: 999px;
+  background: transparent;
+  touch-action: none;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.38));
+}
+
+.tc-slider-bg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.tc-slider-thumb {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: clamp(48px, 7.8vw, 62px);
+  height: clamp(48px, 7.8vw, 62px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
+  transition: transform 0.06s ease;
+}
+
+.tc-slider-thumb svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tc-slider-track.pressed .tc-slider-thumb {
+  transform: translate(-50%, -50%) scale(0.95);
+}
+
+/* Mode 3: Forged Metallic Analog Steering Joystick (matching exact HUD material design) */
+.tc-analog-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.tc-analog-base {
+  position: relative;
+  width: clamp(108px, 17vw, 138px);
+  height: clamp(108px, 17vw, 138px);
+  border-radius: 50%;
+  background: transparent;
+  touch-action: none;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.38));
+}
+
+.tc-analog-bg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.tc-analog-stick {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 48%;
+  height: 48%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.48));
+}
+
+.tc-analog-stick svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Bottom-Right Pedals Zone (Handbrake Disc + Perforated Aluminum Brake & Tall Gas Pedals) */
+.tc-pedals-zone {
+  position: absolute;
+  right: calc(var(--safe-right) + clamp(12px, 2.4vw, 26px));
+  bottom: calc(var(--safe-bottom) + clamp(12px, 2.8vh, 22px));
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(10px, 1.8vw, 18px);
+  pointer-events: auto;
+}
+
+.tc-pedal-col-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(8px, 1.8vh, 14px);
+}
+
+.tc-hb-disc {
+  width: clamp(50px, 7.6vw, 64px);
+  height: clamp(50px, 7.6vw, 64px);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.38));
+  transition: transform 0.08s ease;
+}
+
+.tc-hb-disc svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tc-hb-disc.pressed {
+  transform: scale(0.92);
+}
+
+.tc-hb-disc.pressed .tc-hb-lever {
+  transform-origin: 24px 40px;
+  transform: rotate(-11deg);
+}
+
+.tc-hb-disc.pressed .tc-hb-lever path {
+  fill: #ffffff;
+}
+
+.tc-pedal-svg-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.42));
+  transition: transform 0.06s ease;
+}
+
+.tc-pedal-svg-btn svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.tc-brake-btn {
+  width: clamp(74px, 11.8vw, 102px);
+  height: clamp(66px, 16.5vh, 92px);
+}
+
+.tc-brake-btn.pressed {
+  transform: scale(0.93) translateY(3px);
+}
+
+.tc-gas-btn {
+  width: clamp(60px, 9.6vw, 82px);
+  height: clamp(114px, 29vh, 156px);
+}
+
+.tc-gas-btn.pressed {
+  transform: scale(0.94) translateY(4px);
+}
+
+/* =========================================================================
+   PORTRAIT ROTATE PROMPT (Mobile Touch Devices Only) & WEBGL LOST OVERLAY
+   ========================================================================= */
+#rotate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at center, rgba(22, 27, 36, 0.96) 0%, rgba(10, 13, 18, 0.98) 100%);
+  backdrop-filter: blur(16px);
+}
+
+@media (orientation: portrait) {
+  body.is-mobile-device #rotate-overlay {
+    display: flex;
+  }
+}
+
+.rotate-card {
+  width: min(340px, 88vw);
+  text-align: center;
+  padding: 28px 24px;
+  border-radius: 18px;
+  background: rgba(18, 22, 30, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.rotate-icon {
+  color: #f8fafc;
+  animation: rotateHint 2.4s ease-in-out infinite;
+}
+
+@keyframes rotateHint {
+  0%,
+  20% {
+    transform: rotate(0deg);
+  }
+  55%,
+  75% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.rotate-card h2 {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.rotate-card p {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.rotate-fs-btn {
+  margin-top: 6px;
+  justify-content: center;
+}
+
+#webgl-lost-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 98;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 15, 20, 0.92);
+  backdrop-filter: blur(10px);
+}
+
+/* Forza-Style Circular Translucent Dial (light airy glass) */
 .forza-dial {
   position: relative;
   width: 204px;
   height: 204px;
   border-radius: 50%;
-  backdrop-filter: blur(5px);
+  backdrop-filter: blur(2.5px);
 }
 
 .dial-svg {
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 6px 20px rgba(0, 0, 0, 0.35));
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.25));
 }
 
 .dial-overlay {
@@ -320,6 +818,12 @@ body.paused #in-game-hud {
   letter-spacing: 0.08em;
   padding: 2px 7px;
   border-radius: 999px;
+}
+
+.dial-range.mode-2h {
+  background: rgba(148, 163, 184, 0.22);
+  border: 1px solid rgba(203, 213, 225, 0.48);
+  color: #e2e8f0;
 }
 
 .dial-range.mode-4h {
@@ -380,12 +884,15 @@ body.paused #in-game-hud {
   justify-content: flex-start;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: clamp(18px, 4.5vh, 48px) clamp(16px, 6vw, 92px);
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding: calc(var(--safe-top) + clamp(16px, 4vh, 44px)) calc(var(--safe-right) + clamp(16px, 6vw, 88px))
+    calc(var(--safe-bottom) + clamp(16px, 4vh, 44px)) calc(var(--safe-left) + clamp(16px, 6vw, 88px));
   background: linear-gradient(
     110deg,
-    rgba(9, 12, 18, 0.78) 0%,
-    rgba(12, 16, 22, 0.54) 55%,
-    rgba(12, 16, 22, 0.36) 100%
+    rgba(9, 12, 18, 0.80) 0%,
+    rgba(12, 16, 22, 0.58) 55%,
+    rgba(12, 16, 22, 0.40) 100%
   );
   backdrop-filter: blur(14px);
   opacity: 0;
@@ -502,6 +1009,18 @@ body.paused #in-game-hud {
   background: rgba(248, 113, 113, 0.22);
   border: 1px solid rgba(248, 113, 113, 0.6);
   color: #fca5a5;
+}
+
+.meta-pill {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #f8fafc;
 }
 
 .pause-footer {
@@ -631,6 +1150,41 @@ body.paused #in-game-hud {
 @media (max-width: 640px) {
   #sound-unlock-badge {
     top: 42px;
+  }
+}
+
+/* Short landscape phones: arrange Pause Menu buttons in a clean 2-column grid so all options fit cleanly */
+@media (max-height: 480px) and (min-width: 520px) {
+  .pause-shell {
+    max-width: 680px;
+  }
+
+  .pause-menu-col {
+    width: min(560px, 100%);
+  }
+
+  .pause-title {
+    font-size: 28px;
+    margin-bottom: 12px;
+  }
+
+  .pause-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .pause-btn.primary {
+    grid-column: 1 / -1;
+  }
+
+  .pause-btn {
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+
+  .pause-footer {
+    margin-top: 10px;
   }
 }
 

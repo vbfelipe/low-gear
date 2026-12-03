@@ -6,6 +6,7 @@ import {
   HeightmapData,
   SurfaceWeights,
 } from './heightmap';
+import { assetUrl } from '../config/QualityManager';
 
 export type TerrainRenderMode = 'textured' | 'graybox';
 
@@ -61,14 +62,14 @@ export async function loadTerrainTextures(maxAnisotropy = 8): Promise<TerrainTex
     rockyColor,
     rockyNormal,
   ] = await Promise.all([
-    loadTex('/assets/textures/mud_color.jpg', true),
-    loadTex('/assets/textures/mud_normal.jpg', false),
-    loadTex('/assets/textures/grassMedium_color.jpg', true),
-    loadTex('/assets/textures/grassMedium_normal.jpg', false),
-    loadTex('/assets/textures/grassGround_color.jpg', true),
-    loadTex('/assets/textures/grassGround_normal.jpg', false),
-    loadTex('/assets/textures/rocky_color.jpg', true),
-    loadTex('/assets/textures/rocky_normal.jpg', false),
+    loadTex(assetUrl('assets/textures/mud_color.jpg'), true),
+    loadTex(assetUrl('assets/textures/mud_normal.jpg'), false),
+    loadTex(assetUrl('assets/textures/grassMedium_color.jpg'), true),
+    loadTex(assetUrl('assets/textures/grassMedium_normal.jpg'), false),
+    loadTex(assetUrl('assets/textures/grassGround_color.jpg'), true),
+    loadTex(assetUrl('assets/textures/grassGround_normal.jpg'), false),
+    loadTex(assetUrl('assets/textures/rocky_color.jpg'), true),
+    loadTex(assetUrl('assets/textures/rocky_normal.jpg'), false),
   ]);
 
   return {
@@ -113,6 +114,7 @@ export class Terrain {
     uShowGrid: { value: number };
     uShowContours: { value: number };
     uWaterLevel: { value: number };
+    uSimpleMode: { value: number };
     uWorldSize: { value: THREE.Vector2 };
     uSplatMap: { value: THREE.Texture };
     uMudColor: { value: THREE.Texture };
@@ -139,6 +141,7 @@ export class Terrain {
       uShowGrid: { value: 1.0 },
       uShowContours: { value: 1.0 },
       uWaterLevel: { value: this.waterLevel },
+      uSimpleMode: { value: 0.0 },
       uWorldSize: { value: new THREE.Vector2(initialData.worldWidth, initialData.worldDepth) },
       uSplatMap: { value: this.splatTexture },
       uMudColor: { value: textures?.mudColor ?? fbColor },
@@ -182,7 +185,7 @@ export class Terrain {
       dithering: true,
     });
 
-    mat.customProgramCacheKey = () => 'lowgear-terrain-pbr-v2';
+    mat.customProgramCacheKey = () => 'lowgear-terrain-pbr-v3-mobile';
 
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.shaderUniforms);
@@ -218,6 +221,7 @@ export class Terrain {
           uniform float uShowGrid;
           uniform float uShowContours;
           uniform float uWaterLevel;
+          uniform float uSimpleMode;
           uniform vec2 uWorldSize;
 
           uniform sampler2D uSplatMap;
@@ -235,8 +239,11 @@ export class Terrain {
           varying vec3 vTerrainViewT;
           varying vec3 vTerrainViewB;
 
+          // Mobile mediump-safe hash (avoids sin()*43758.5453 half-float overflow on Adreno/Mali GPUs)
           float terrainHash(vec2 p) {
-            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+            vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+            p3 += dot(p3, p3.yzx + 33.33);
+            return fract((p3.x + p3.y) * p3.z);
           }
 
           float terrainNoise(vec2 p) {
@@ -299,18 +306,17 @@ export class Terrain {
             vec2 dxRock = dFdx(uvRockNear), dyRock = dFdy(uvRockNear);
             vec2 dxFar = dFdx(uvFar), dyFar = dFdy(uvFar);
 
-            float farMix = clamp(smoothstep(12.0, 62.0, camDist) * 0.54 + macroN * 0.26, 0.0, 0.70);
+            float farMix = uSimpleMode > 0.5 ? 0.0 : clamp(smoothstep(12.0, 62.0, camDist) * 0.54 + macroN * 0.26, 0.0, 0.70);
             float macroTint = mix(0.85, 1.14, macroN);
 
             vec3 pbrAlbedo = vec3(0.0);
             vec3 accumNormalTS = vec3(0.0);
 
             if (w.r > 0.003) {
-              vec3 cMud = mix(
-                textureGrad(uMudColor, uvNear * 1.15, dxNear * 1.15, dyNear * 1.15).rgb,
-                textureGrad(uMudColor, uvFar, dxFar, dyFar).rgb,
-                farMix * 0.65
-              );
+              vec3 cMud = textureGrad(uMudColor, uvNear * 1.15, dxNear * 1.15, dyNear * 1.15).rgb;
+              if (farMix > 0.01) {
+                cMud = mix(cMud, textureGrad(uMudColor, uvFar, dxFar, dyFar).rgb, farMix * 0.65);
+              }
               // Rich dark chocolate-earth mud tint so mud pits stand out unmistakably from grass/dirt
               cMud *= vec3(0.76, 0.70, 0.64) * mix(0.90, 1.08, detailN);
               pbrAlbedo += cMud * w.r;
@@ -321,11 +327,10 @@ export class Terrain {
             }
 
             if (w.g > 0.003) {
-              vec3 cGrassMed = mix(
-                textureGrad(uGrassMedColor, uvNear, dxNear, dyNear).rgb,
-                textureGrad(uGrassMedColor, uvFar, dxFar, dyFar).rgb,
-                farMix
-              );
+              vec3 cGrassMed = textureGrad(uGrassMedColor, uvNear, dxNear, dyNear).rgb;
+              if (farMix > 0.01) {
+                cGrassMed = mix(cGrassMed, textureGrad(uGrassMedColor, uvFar, dxFar, dyFar).rgb, farMix);
+              }
               cGrassMed *= vec3(0.74, 0.98, 0.64) * macroTint;
               pbrAlbedo += cGrassMed * w.g;
 
@@ -334,11 +339,10 @@ export class Terrain {
             }
 
             if (w.b > 0.003) {
-              vec3 cTrail = mix(
-                textureGrad(uGrassGroundColor, uvNear * 1.05, dxNear * 1.05, dyNear * 1.05).rgb,
-                textureGrad(uGrassGroundColor, uvFar, dxFar, dyFar).rgb,
-                farMix
-              );
+              vec3 cTrail = textureGrad(uGrassGroundColor, uvNear * 1.05, dxNear * 1.05, dyNear * 1.05).rgb;
+              if (farMix > 0.01) {
+                cTrail = mix(cTrail, textureGrad(uGrassGroundColor, uvFar, dxFar, dyFar).rgb, farMix);
+              }
               cTrail *= vec3(1.06, 0.97, 0.88) * mix(0.92, 1.08, detailN);
               pbrAlbedo += cTrail * w.b;
 
@@ -347,11 +351,10 @@ export class Terrain {
             }
 
             if (w.a > 0.003) {
-              vec3 cRock = mix(
-                textureGrad(uRockyColor, uvRockNear, dxRock, dyRock).rgb,
-                textureGrad(uRockyColor, uvFar * 0.85, dxFar * 0.85, dyFar * 0.85).rgb,
-                farMix
-              );
+              vec3 cRock = textureGrad(uRockyColor, uvRockNear, dxRock, dyRock).rgb;
+              if (farMix > 0.01) {
+                cRock = mix(cRock, textureGrad(uRockyColor, uvFar * 0.85, dxFar * 0.85, dyFar * 0.85).rgb, farMix);
+              }
               cRock *= mix(0.90, 1.10, macroN);
               pbrAlbedo += cRock * w.a;
 
@@ -571,6 +574,13 @@ export class Terrain {
       this.splatTexture = this.buildSplatDataTexture(this.data);
       this.shaderUniforms.uSplatMap.value = this.splatTexture;
     }
+  }
+
+  /**
+   * Mobile Low-tier optimization: skips secondary far-scale texture reads per fragment (~40% fewer texture fetches).
+   */
+  public setSimpleMode(simple: boolean): void {
+    this.shaderUniforms.uSimpleMode.value = simple ? 1.0 : 0.0;
   }
 
   public setVisualConfig(cfg: Partial<TerrainVisualConfig>): void {

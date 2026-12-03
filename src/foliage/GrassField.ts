@@ -138,10 +138,11 @@ export class GrassField {
   public density = 0.85;
   public windStrength = 1.0;
 
-  // 60x60 = 3,600 14-blade patches = 50,400 slender individual blades covering ~36m radius!
+  // 60x60 = 3,600 14-blade patches = 50,400 slender individual blades covering up to ~35.4m radius
   private readonly gridN = 60;
   private readonly cellStep = 1.18;
-  private readonly radius: number;
+  private readonly maxRadius: number;
+  public activeRadius: number;
 
   private centerIx = Number.NaN;
   private centerIz = Number.NaN;
@@ -163,8 +164,9 @@ export class GrassField {
   private readonly _qYaw = new THREE.Quaternion();
 
   constructor() {
-    this.radius = this.gridN * this.cellStep * 0.5;
-    this.uniforms.uRadius.value = this.radius;
+    this.maxRadius = this.gridN * this.cellStep * 0.5;
+    this.activeRadius = this.maxRadius;
+    this.uniforms.uRadius.value = this.activeRadius;
 
     const count = this.gridN * this.gridN;
     const geom = createRealisticGrassPatchGeometry();
@@ -343,6 +345,17 @@ export class GrassField {
     this._color.setRGB(0.24 * shade, 0.42 * shade, 0.14 * shade);
     this.mesh.setColorAt(slot, this._color);
     return slot;
+  }
+
+  /**
+   * Scales active grass fade radius and density for mobile/desktop quality presets.
+   */
+  public applyQuality(density: number, radiusMeters: number): void {
+    this.density = THREE.MathUtils.clamp(density, 0, 1);
+    this.activeRadius = THREE.MathUtils.clamp(radiusMeters, 10, this.maxRadius);
+    this.uniforms.uGrassDensity.value = this.density;
+    this.uniforms.uRadius.value = this.activeRadius;
+    this.mesh.visible = this.density > 0.01;
   }
 
   public forceRefresh(focusPos: THREE.Vector3, terrain: Terrain): void {

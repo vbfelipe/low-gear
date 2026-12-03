@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PajeroVehicle, VehicleInputState, WheelTelemetry } from '../vehicle/PajeroVehicle';
+import { assetUrl } from '../config/QualityManager';
 
 export interface AudioMixConfig {
   muted: boolean;
@@ -278,16 +279,16 @@ export class VehicleAudio {
       suspensionCreak,
       ambience,
     ] = await Promise.all([
-      loadOne('/assets/sounds/engine_start.ogg'),
-      loadOne('/assets/sounds/engine_idle.ogg'),
-      loadOne('/assets/sounds/engine_mid.ogg'),
-      loadOne('/assets/sounds/engine_high.ogg'),
-      loadOne('/assets/sounds/tire_dirt.ogg'),
-      loadOne('/assets/sounds/tire_mud.ogg'),
-      loadOne('/assets/sounds/water_wade.ogg'),
-      loadOne('/assets/sounds/transfer_clunk.ogg'),
-      loadOne('/assets/sounds/suspension_creak.ogg'),
-      loadOne('/assets/sounds/countryside_ambience.ogg'),
+      loadOne(assetUrl('assets/sounds/engine_start.ogg')),
+      loadOne(assetUrl('assets/sounds/engine_idle.ogg')),
+      loadOne(assetUrl('assets/sounds/engine_mid.ogg')),
+      loadOne(assetUrl('assets/sounds/engine_high.ogg')),
+      loadOne(assetUrl('assets/sounds/tire_dirt.ogg')),
+      loadOne(assetUrl('assets/sounds/tire_mud.ogg')),
+      loadOne(assetUrl('assets/sounds/water_wade.ogg')),
+      loadOne(assetUrl('assets/sounds/transfer_clunk.ogg')),
+      loadOne(assetUrl('assets/sounds/suspension_creak.ogg')),
+      loadOne(assetUrl('assets/sounds/countryside_ambience.ogg')),
     ]);
 
     this.bank.engineStart = engineStart;
@@ -424,13 +425,14 @@ export class VehicleAudio {
   }
 
   /**
-   * Cleanly suspends or resumes Web Audio playback when the game enters/exits ESC Pause.
+   * Cleanly suspends or resumes Web Audio playback when the game enters/exits Pause
+   * or when the mobile app moves to background / screen locks.
    */
   public setPaused(paused: boolean): void {
-    if (!this.ctx || !this.unlocked) return;
+    if (!this.ctx) return;
     if (paused && this.ctx.state === 'running') {
       void this.ctx.suspend();
-    } else if (!paused && this.ctx.state === 'suspended') {
+    } else if (!paused && this.unlocked && this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
   }
@@ -591,10 +593,16 @@ export class VehicleAudio {
     const lv = vehicle.chassisBody.linvel();
     const speedMs = Math.hypot(lv.x, lv.z);
     const speedKmh = speedMs * 3.6;
+    const forwardMs = vehicle.getForwardSpeedMs();
+    const forwardKmh = Math.max(0, forwardMs * 3.6);
+    const reverseKmh = Math.max(0, -forwardMs * 3.6);
 
     // Aggregate live wheel telemetry
     let groundedCount = 0;
     let avgTreadSpeed = 0;
+    let avgForwardTreadMs = 0;
+    let avgReverseTreadMs = 0;
+    let drivenGroundedCount = 0;
     let maxSlip = 0;
     let avgDry = 0;
     let avgMud = 0;
@@ -607,10 +615,17 @@ export class VehicleAudio {
       if (compVel > maxCompVel) maxCompVel = compVel;
       this.prevWheelComp[i] = w.compressionRatio;
 
-      avgTreadSpeed += Math.abs(w.angularVel) * 0.365;
+      const signedWheelMs = w.angularVel * 0.365;
+      avgTreadSpeed += Math.abs(signedWheelMs);
 
+      const isDriven = vehicle.fourWheelDrive || vehicle.lowGear || i >= 2;
       if (w.grounded) {
         groundedCount++;
+        if (isDriven) {
+          drivenGroundedCount++;
+          avgForwardTreadMs += Math.max(0, signedWheelMs);
+          avgReverseTreadMs += Math.max(0, -signedWheelMs);
+        }
         const dryW = w.surfaceWeights.trail + w.surfaceWeights.rock * 1.1 + w.surfaceWeights.grass * 0.65;
         avgDry += dryW;
         avgMud += w.surfaceWeights.mud;
@@ -620,16 +635,23 @@ export class VehicleAudio {
       }
     }
     avgTreadSpeed /= 4;
+    if (drivenGroundedCount > 0) {
+      avgForwardTreadMs /= drivenGroundedCount;
+      avgReverseTreadMs /= drivenGroundedCount;
+    }
     if (groundedCount > 0) {
       avgDry /= groundedCount;
       avgMud /= groundedCount;
     }
 
     // ------------------------------------------------------------------------
-    // 1. Virtual RPM & 4H (4-speed auto) / 4L (3-speed crawler) Transmission
+    // 1. Realistic Automatic / 4x4 Torque-Converter RPM & Transmission Model
+    //    (Never revs wildly when airborne/falling, rolling backwards off-gas, or braking!)
     // ------------------------------------------------------------------------
-    const activeThrottle =
-      vehicle.gearLabel === 'R' ? input.brakeReverse : input.throttle;
+    const inReverse = vehicle.gearLabel === 'R';
+    const activeThrottle = inReverse ? input.brakeReverse : input.throttle;
+    const activeBrake = inReverse ? input.throttle : input.brakeReverse;
+
     this.smoothedThrottle = THREE.MathUtils.lerp(
       this.smoothedThrottle,
       activeThrottle,
@@ -640,54 +662,93 @@ export class VehicleAudio {
       this.shiftDipTimer = Math.max(0, this.shiftDipTimer - dt);
     }
 
-    // Blend vehicle speed with wheel tread speed so spinning tires in mud or mid-air flare RPM!
-    const effectiveWheelKmh = Math.max(speedKmh, avgTreadSpeed * 3.6 * 0.88);
     let targetRpm = 760;
+    let engineBrakingLoad = 0;
 
-    if (vehicle.gearLabel === 'N' && speedKmh < 1.5 && activeThrottle < 0.05) {
+    if (drivenGroundedCount === 0) {
+      // Airborne / falling: driven wheels are unloaded — free-rev ONLY from throttle,
+      // dropping smoothly back to idle when off-throttle instead of revving from falling speed!
+      if (inReverse) {
+        this.gearDisplay = 'R';
+      } else if (vehicle.gearLabel === 'N') {
+        this.gearDisplay = 'N';
+      } else {
+        this.gearDisplay = vehicle.lowGear ? `L${this.currentForwardGear}` : `D${this.currentForwardGear}`;
+      }
+      targetRpm = 780 + this.smoothedThrottle * (vehicle.lowGear ? 2900 : 3400);
+    } else if (vehicle.gearLabel === 'N' && speedKmh < 1.5 && activeThrottle < 0.05) {
       this.currentForwardGear = 1;
       this.gearDisplay = 'N';
       targetRpm = 760;
-    } else if (vehicle.gearLabel === 'R') {
+    } else if (inReverse) {
       this.currentForwardGear = 1;
       this.gearDisplay = 'R';
-      const revRatio = vehicle.lowGear ? 210 : 125;
-      targetRpm = 880 + effectiveWheelKmh * revRatio + this.smoothedThrottle * 520;
+      if (this.smoothedThrottle < 0.05 || activeBrake > 0.1 || forwardMs > 0.4) {
+        // Coasting or braking in Reverse: torque converter slips down toward idle
+        targetRpm = 780 + Math.min(480, reverseKmh * 22);
+      } else {
+        const spinBonusKmh = Math.max(0, avgReverseTreadMs * 3.6 - reverseKmh) * 0.45;
+        const effectiveRevKmh = reverseKmh + spinBonusKmh;
+        const revRatio = vehicle.lowGear ? 165 : 95;
+        targetRpm = Math.min(4100, 920 + effectiveRevKmh * revRatio + this.smoothedThrottle * 620);
+      }
+    } else if (forwardMs < -0.35 && this.smoothedThrottle < 0.08) {
+      // Rolling backwards down a hill while in Drive/Neutral with no gas -> stay at idle!
+      this.currentForwardGear = 1;
+      this.gearDisplay = 'N';
+      targetRpm = 760 + Math.min(120, reverseKmh * 5);
     } else if (vehicle.lowGear) {
-      // 4L Low-Gear 3-speed Crawler: high torque, throatier RPM at slow climbing speeds!
+      // 4L Low-Gear 3-speed Crawler: locked transfer-case gearing + downhill engine braking
       const upThresholds = [11.5, 21.5, 999];
       const downThresholds = [0, 8.5, 17.0];
-      const ratios = [295, 195, 138]; // RPM per km/h
+      const ratios = [265, 175, 125]; // RPM per km/h
 
       if (this.currentForwardGear > 3) this.currentForwardGear = 3;
-      if (effectiveWheelKmh > upThresholds[this.currentForwardGear - 1] && this.currentForwardGear < 3) {
+      if (forwardKmh > upThresholds[this.currentForwardGear - 1] && this.currentForwardGear < 3) {
         this.currentForwardGear++;
         this.shiftDipTimer = 0.16;
-      } else if (effectiveWheelKmh < downThresholds[this.currentForwardGear - 1] && this.currentForwardGear > 1) {
+      } else if (forwardKmh < downThresholds[this.currentForwardGear - 1] && this.currentForwardGear > 1) {
         this.currentForwardGear--;
       }
 
       this.gearDisplay = `L${this.currentForwardGear}`;
-      const gearRpm = 900 + effectiveWheelKmh * ratios[this.currentForwardGear - 1];
-      const loadFlare = this.smoothedThrottle * (450 + avgMud * 420);
-      targetRpm = gearRpm + loadFlare;
+      if (activeBrake > 0.12 && this.smoothedThrottle < 0.05) {
+        targetRpm = 800 + Math.min(700, forwardKmh * 35);
+      } else if (this.smoothedThrottle < 0.05) {
+        // Authentic 4L downhill engine-braking coupling (moderate RPM, never runaway)
+        targetRpm = Math.min(3400, 840 + forwardKmh * (ratios[this.currentForwardGear - 1] * 0.58));
+        engineBrakingLoad =
+          forwardKmh > 4.0 ? THREE.MathUtils.clamp((forwardKmh - 4.0) / 14.0, 0, 0.85) : 0;
+      } else {
+        const spinBonusKmh = Math.max(0, avgForwardTreadMs * 3.6 - forwardKmh) * 0.55;
+        const gearRpm = 900 + (forwardKmh + spinBonusKmh) * ratios[this.currentForwardGear - 1];
+        const loadFlare = this.smoothedThrottle * (420 + avgMud * 380);
+        targetRpm = gearRpm + loadFlare;
+      }
     } else {
-      // 4H High-Range 4-speed Automatic with realistic shift points & hysteresis
+      // 4H / 2H High-Range 4-speed Automatic with realistic torque-converter coasting & shifting
       const upThresholds = [28, 53, 79, 999];
       const downThresholds = [0, 21, 43, 66];
-      const ratios = [148, 86, 59, 44]; // RPM per km/h
+      const ratios = [142, 84, 58, 43]; // RPM per km/h
 
-      if (effectiveWheelKmh > upThresholds[this.currentForwardGear - 1] && this.currentForwardGear < 4) {
+      if (forwardKmh > upThresholds[this.currentForwardGear - 1] && this.currentForwardGear < 4) {
         this.currentForwardGear++;
         this.shiftDipTimer = 0.19;
-      } else if (effectiveWheelKmh < downThresholds[this.currentForwardGear - 1] && this.currentForwardGear > 1) {
+      } else if (forwardKmh < downThresholds[this.currentForwardGear - 1] && this.currentForwardGear > 1) {
         this.currentForwardGear--;
       }
 
       this.gearDisplay = `D${this.currentForwardGear}`;
-      const gearRpm = 820 + effectiveWheelKmh * ratios[this.currentForwardGear - 1];
-      const tcSlip = this.smoothedThrottle * (this.currentForwardGear === 1 ? 650 : 380);
-      targetRpm = gearRpm + tcSlip;
+      if (this.smoothedThrottle < 0.05 || activeBrake > 0.12) {
+        // Off-throttle coasting or braking: torque converter relaxes gently toward idle + light coupling
+        const coastCoupling = Math.min(1150, forwardKmh * 18);
+        targetRpm = 780 + coastCoupling * (activeBrake > 0.12 ? 0.55 : 1.0);
+      } else {
+        const spinBonusKmh = Math.max(0, avgForwardTreadMs * 3.6 - forwardKmh) * 0.55;
+        const gearRpm = 840 + (forwardKmh + spinBonusKmh) * ratios[this.currentForwardGear - 1];
+        const tcSlip = this.smoothedThrottle * (this.currentForwardGear === 1 ? 620 : 360);
+        targetRpm = gearRpm + tcSlip;
+      }
     }
 
     // Momentary upshift RPM drop for crisp automatic transmission feel
@@ -696,15 +757,9 @@ export class VehicleAudio {
     }
     targetRpm = THREE.MathUtils.clamp(targetRpm, 740, 5500);
 
-    const rpmLerpSpeed = targetRpm > this.rpm ? 10.5 : 5.5;
+    const rpmLerpSpeed = targetRpm > this.rpm ? 9.5 : 5.2;
     this.rpm = THREE.MathUtils.lerp(this.rpm, targetRpm, 1 - Math.exp(-rpmLerpSpeed * dt));
     this.rpmNormalized = THREE.MathUtils.clamp((this.rpm - 750) / (5500 - 750), 0, 1);
-
-    // Detect engine-braking load in 4L downhill coasting
-    const engineBrakingLoad =
-      vehicle.lowGear && this.smoothedThrottle < 0.08 && speedKmh > 4.5
-        ? THREE.MathUtils.clamp((speedKmh - 4.0) / 14.0, 0, 0.85)
-        : 0;
 
     // ------------------------------------------------------------------------
     // 2. Cooldowns & Edge-Triggered Events (Landings, Collisions, Creaks, Splashes)

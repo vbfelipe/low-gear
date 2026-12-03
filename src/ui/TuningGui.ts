@@ -8,6 +8,11 @@ import { FoliageSystem } from '../foliage/FoliageSystem';
 import { GrassField } from '../foliage/GrassField';
 import { VehicleAudio } from '../audio/VehicleAudio';
 import { DEFAULT_WATER_LEVEL } from '../terrain/heightmap';
+import {
+  QualityManager,
+  QualityPreference,
+  TouchSteeringMode,
+} from '../config/QualityManager';
 
 export interface TeleportTarget {
   label: string;
@@ -78,6 +83,21 @@ const HANDLING_PRESETS: Record<HandlingPresetKey, Partial<VehicleTuningParams> &
 export class TuningGui {
   public readonly gui: GUI;
   private visible = false;
+  private readonly uiState: {
+    quality: QualityPreference;
+    touchControls: boolean;
+    touchSteerMode: TouchSteeringMode;
+    perfOverlay: boolean;
+    handlingPreset: HandlingPresetKey;
+    renderMode: TerrainRenderMode;
+    waterLevel: number;
+    exposure: number;
+    windStrength: number;
+    showGrid: boolean;
+    showContours: boolean;
+    wireframe: boolean;
+    teleportZone: string;
+  };
 
   constructor(
     vehicle: PajeroVehicle,
@@ -88,16 +108,27 @@ export class TuningGui {
     particles: TireDustSystem,
     audio: VehicleAudio,
     renderer: THREE.WebGLRenderer,
+    qualityManager: QualityManager,
     callbacks: {
       onTeleport: (x: number, z: number, yawRad: number) => void;
       onMuteChanged?: () => void;
+      onTouchControlsToggle?: (enabled: boolean) => void;
+      onTouchSteerModeChange?: (mode: TouchSteeringMode) => void;
+      onPerfOverlayToggle?: (enabled: boolean) => void;
+      getTouchControlsEnabled: () => boolean;
+      getTouchSteerMode: () => TouchSteeringMode;
+      getPerfOverlayEnabled: () => boolean;
     }
   ) {
-    this.gui = new GUI({ title: 'Settings & Vehicle Tuner', width: 300 });
-    // Hidden by default during gameplay — opened via ESC Pause -> Settings (or G)
+    this.gui = new GUI({ title: 'Dev Tuning & Mobile QA', width: 300 });
+    // Hidden by default during gameplay (and completely hidden on mobile unless Dev Tuning is toggled)
     this.gui.show(false);
 
-    const uiState = {
+    this.uiState = {
+      quality: qualityManager.getPreference(),
+      touchControls: callbacks.getTouchControlsEnabled(),
+      touchSteerMode: callbacks.getTouchSteerMode(),
+      perfOverlay: callbacks.getPerfOverlayEnabled(),
       handlingPreset: 'trail' as HandlingPresetKey,
       renderMode: 'textured' as TerrainRenderMode,
       waterLevel: DEFAULT_WATER_LEVEL,
@@ -108,6 +139,40 @@ export class TuningGui {
       wireframe: false,
       teleportZone: 'Spawn Clearing',
     };
+    const uiState = this.uiState;
+
+    // 0. Mobile, Quality & Perf QA
+    const mobileFolder = this.gui.addFolder('Mobile & Quality');
+    mobileFolder
+      .add(uiState, 'quality', {
+        Auto: 'auto',
+        Low: 'low',
+        Medium: 'medium',
+        High: 'high',
+      })
+      .name('Quality Tier')
+      .onChange((pref: QualityPreference) => {
+        qualityManager.setPreference(pref);
+      });
+
+    mobileFolder
+      .add(uiState, 'touchControls')
+      .name('Touch Controls')
+      .onChange((v: boolean) => callbacks.onTouchControlsToggle?.(v));
+
+    mobileFolder
+      .add(uiState, 'touchSteerMode', {
+        'Arrow Buttons': 'buttons',
+        'Steering Slider': 'slider',
+        'Analog Stick': 'analog',
+      })
+      .name('Touch Steering')
+      .onChange((m: TouchSteeringMode) => callbacks.onTouchSteerModeChange?.(m));
+
+    mobileFolder
+      .add(uiState, 'perfOverlay')
+      .name('Perf Overlay')
+      .onChange((v: boolean) => callbacks.onPerfOverlayToggle?.(v));
 
     // 1. Foliage, Boulders & Wind (Open by default for Step 3 tuning!)
     const foliageFolder = this.gui.addFolder('Foliage, Boulders & Wind');
@@ -234,6 +299,7 @@ export class TuningGui {
 
     // 5. Drivetrain
     const driveFolder = this.gui.addFolder('4WD Drivetrain');
+    driveFolder.add(vehicle, 'fourWheelDrive').name('4WD Engaged (F)').listen();
     driveFolder.add(vehicle, 'lowGear').name('Low-Gear (4L)').listen();
     driveFolder.add(vehicle.params, 'engineForce', 6000, 26000, 200).name('Engine Force');
     driveFolder.add(vehicle.params, 'topSpeedKmh', 50, 150, 2).name('4H Top Km/h');
@@ -275,6 +341,19 @@ export class TuningGui {
       .name('Ambience')
       .onChange(() => audio.syncMix());
     audioFolder.close();
+  }
+
+  public syncExternalState(patch: {
+    quality?: QualityPreference;
+    touchControls?: boolean;
+    touchSteerMode?: TouchSteeringMode;
+    perfOverlay?: boolean;
+  }): void {
+    if (patch.quality !== undefined) this.uiState.quality = patch.quality;
+    if (patch.touchControls !== undefined) this.uiState.touchControls = patch.touchControls;
+    if (patch.touchSteerMode !== undefined) this.uiState.touchSteerMode = patch.touchSteerMode;
+    if (patch.perfOverlay !== undefined) this.uiState.perfOverlay = patch.perfOverlay;
+    this.gui.controllersRecursive().forEach((c) => c.updateDisplay());
   }
 
   public toggle(): boolean {

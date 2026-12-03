@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Terrain } from '../terrain/Terrain';
+import { assetUrl } from '../config/QualityManager';
 
 export interface FoliageConfig {
   /** 0..1 fraction of generated trees/bushes active */
@@ -88,6 +89,7 @@ export class FoliageSystem {
   public readonly treeVariants: TreeVariantRuntime[] = [];
   public readonly boulderVariants: BoulderVariantRuntime[] = [];
 
+  private maxTreeDist = 350;
   private readonly world: RAPIER.World;
   private readonly staticBody: RAPIER.RigidBody;
   private readonly leafShaderUniforms = {
@@ -115,8 +117,8 @@ export class FoliageSystem {
     const loader = new GLTFLoader();
 
     const [treesGltf, bouldersGltf] = await Promise.all([
-      loader.loadAsync('/assets/models/trees_optimized.glb'),
-      loader.loadAsync('/assets/models/boulders_optimized.glb'),
+      loader.loadAsync(assetUrl('assets/models/trees_optimized.glb')),
+      loader.loadAsync(assetUrl('assets/models/boulders_optimized.glb')),
     ]);
     onProgress?.(0.6);
 
@@ -531,6 +533,31 @@ export class FoliageSystem {
     this.world.updateSceneQueries();
   }
 
+  /**
+   * Live quality tier update: adjusts tree density, LOD transition distance, max draw distance,
+   * and tree/boulder shadow casting without recreating GPU buffers.
+   */
+  public applyQuality(opts: {
+    treeDensity: number;
+    treeLodDistance: number;
+    treeMaxDist: number;
+    treeCastShadow: boolean;
+  }): void {
+    this.config.treeDensity = THREE.MathUtils.clamp(opts.treeDensity, 0, 1);
+    this.config.treeLodDistance = opts.treeLodDistance;
+    this.maxTreeDist = opts.treeMaxDist;
+
+    for (const tv of this.treeVariants) {
+      const canCast = !tv.isBush && opts.treeCastShadow;
+      tv.lod0Bark.castShadow = canCast;
+      tv.lod0Leaf.castShadow = canCast;
+    }
+    for (const bv of this.boulderVariants) {
+      bv.instanced.castShadow = opts.treeCastShadow;
+    }
+    this.syncColliderStates();
+  }
+
   public syncColliderStates(): void {
     const density = THREE.MathUtils.clamp(this.config.treeDensity, 0, 1);
     for (const tv of this.treeVariants) {
@@ -559,8 +586,8 @@ export class FoliageSystem {
 
     const lodDist = this.config.treeLodDistance;
     const lodDistSq = lodDist * lodDist;
-    const maxTreeDistSq = 350 * 350;
-    const maxBushDistSq = 140 * 140;
+    const maxTreeDistSq = this.maxTreeDist * this.maxTreeDist;
+    const maxBushDistSq = Math.min(140, this.maxTreeDist * 0.6) ** 2;
     const density = THREE.MathUtils.clamp(this.config.treeDensity, 0, 1);
 
     for (let vi = 0; vi < this.treeVariants.length; vi++) {

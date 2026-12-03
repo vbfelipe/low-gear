@@ -229,7 +229,7 @@ function extractConnectedComponents(
  * and keeps the tailgate spare wheel, axles, exhaust, plates & Mitsubishi emblem on the chassis.
  */
 export async function loadPajeroModel(
-  url = '/models/mitsubishi_pajero.glb',
+  url = './models/mitsubishi_pajero.glb',
   onProgress?: (ratio: number) => void
 ): Promise<LoadedPajeroModel> {
   const loader = new GLTFLoader();

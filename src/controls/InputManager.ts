@@ -1,8 +1,10 @@
 import { VehicleInputState } from '../vehicle/PajeroVehicle';
+import { TouchInputSnapshot } from '../ui/TouchControls';
 
 export interface ActionCallbacks {
   onTogglePause: () => void;
   onToggleLowGear: () => void;
+  onToggle4WD: () => void;
   onCycleCamera: () => void;
   onRecoverFlip: () => void;
   onRespawn: () => void;
@@ -15,6 +17,9 @@ export interface ActionCallbacks {
 export class InputManager {
   private readonly keys = new Set<string>();
   private prevGpButtons: boolean[] = [];
+  private touchSteerSmoothed = 0;
+  private touchProvider?: () => TouchInputSnapshot;
+  private touchClearer?: () => void;
 
   constructor(callbacks: ActionCallbacks) {
     window.addEventListener('keydown', (e) => {
@@ -56,6 +61,9 @@ export class InputManager {
           case 'KeyL':
             callbacks.onToggleLowGear();
             break;
+          case 'KeyF':
+            callbacks.onToggle4WD();
+            break;
           case 'KeyC':
             callbacks.onCycleCamera();
             break;
@@ -78,16 +86,30 @@ export class InputManager {
     });
 
     window.addEventListener('blur', () => {
-      this.keys.clear();
+      this.clearKeys();
     });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.clearKeys();
+      }
+    });
+  }
+
+  public setTouchSource(provider: () => TouchInputSnapshot, clearFn: () => void): void {
+    this.touchProvider = provider;
+    this.touchClearer = clearFn;
   }
 
   public clearKeys(): void {
     this.keys.clear();
+    this.touchSteerSmoothed = 0;
+    this.touchClearer?.();
   }
 
-  public sample(callbacks?: ActionCallbacks): VehicleInputState {
+  public sample(callbacks?: ActionCallbacks, dt = 1 / 60): VehicleInputState {
     if (callbacks?.isPaused()) {
+      this.touchSteerSmoothed = 0;
       // Still allow Gamepad Start button (index 9) to resume from pause
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       const gp = pads[0];
@@ -108,6 +130,31 @@ export class InputManager {
     const right = this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0;
     let steer = left - right;
     let handbrake = this.keys.has('Space');
+
+    // Merge multi-touch controls cleanly with smooth digital-button steering ramp
+    if (this.touchProvider) {
+      const touch = this.touchProvider();
+      throttle = Math.max(throttle, touch.throttle);
+      brakeReverse = Math.max(brakeReverse, touch.brakeReverse);
+      if (touch.handbrake) handbrake = true;
+
+      if (touch.steerIsAnalog) {
+        this.touchSteerSmoothed = touch.steer;
+      } else {
+        const target = touch.steer;
+        const rate = Math.abs(target) > Math.abs(this.touchSteerSmoothed) ? 5.8 : 9.0;
+        const step = rate * Math.min(0.05, Math.max(0.001, dt));
+        if (Math.abs(target - this.touchSteerSmoothed) <= step) {
+          this.touchSteerSmoothed = target;
+        } else {
+          this.touchSteerSmoothed += Math.sign(target - this.touchSteerSmoothed) * step;
+        }
+      }
+
+      if (Math.abs(this.touchSteerSmoothed) > 0.005 && steer === 0) {
+        steer = this.touchSteerSmoothed;
+      }
+    }
 
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const gp = pads[0];
