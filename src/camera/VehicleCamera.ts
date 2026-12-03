@@ -28,7 +28,7 @@ export class VehicleCamera {
   private readonly _desiredLook = new THREE.Vector3();
 
   constructor(aspect: number, domElement: HTMLElement) {
-    this.camera = new THREE.PerspectiveCamera(56, aspect, 0.15, 900);
+    this.camera = new THREE.PerspectiveCamera(56, aspect, 0.15, 1300);
     this.setAspect(aspect);
 
     domElement.addEventListener('pointerdown', (e) => {

@@ -124,10 +124,10 @@ export class FoliageSystem {
 
     const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
     const variantCapacities: Record<string, number> = {
-      Tree_Tall: 100,
-      Tree_Medium: 125,
-      Tree_Small: 140,
-      Bush_Low: 145,
+      Tree_Tall: 185,
+      Tree_Medium: 225,
+      Tree_Small: 250,
+      Bush_Low: 240,
     };
 
     // Group loaded nodes by variantId -> { lod0, lod1 }
@@ -345,8 +345,8 @@ export class FoliageSystem {
     }
 
     const rng = seededRng(seed);
-    const halfW = terrain.data.worldWidth * 0.5 - 8;
-    const halfD = terrain.data.worldDepth * 0.5 - 8;
+    const halfW = terrain.data.worldWidth * 0.5 - 20;
+    const halfD = terrain.data.worldDepth * 0.5 - 20;
     const occupiedXZ: Array<{ x: number; z: number; minSep: number }> = [];
 
     const canOccupy = (x: number, z: number, minSep: number): boolean => {
@@ -365,13 +365,13 @@ export class FoliageSystem {
     // 1. Boulders: ONLY on flat/gentle low valley ground (strictly OFF hills, slopes & rim!)
     if (this.boulderVariants.length > 0) {
       let attempts = 0;
-      const targetTotalBoulders = 38;
+      const targetTotalBoulders = 64;
       let placedBoulders = 0;
 
-      while (placedBoulders < targetTotalBoulders && attempts < 6000) {
+      while (placedBoulders < targetTotalBoulders && attempts < 9000) {
         attempts++;
-        const x = (rng() * 2 - 1) * Math.min(halfW, 136);
-        const z = (rng() * 2 - 1) * Math.min(halfD, 136);
+        const x = (rng() * 2 - 1) * Math.min(halfW, 310);
+        const z = (rng() * 2 - 1) * Math.min(halfD, 310);
 
         // Keep Spawn Clearing wide open
         if (x * x + z * z < 28 * 28) continue;
@@ -452,7 +452,7 @@ export class FoliageSystem {
       );
       let placedTrees = 0;
 
-      while (placedTrees < maxTotalTrees && attempts < 14000) {
+      while (placedTrees < maxTotalTrees && attempts < 28000) {
         attempts++;
         const x = (rng() * 2 - 1) * halfW;
         const z = (rng() * 2 - 1) * halfD;

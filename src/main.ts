@@ -67,7 +67,7 @@ function dominantSurfaceInfo(
   rock: number,
   waterDepth: number
 ): { label: string; color: string } {
-  if (waterDepth > 0.03) return { label: `Puddle (${Math.round(waterDepth * 100)}cm)`, color: '#38bdf8' };
+  if (waterDepth > 0.03) return { label: `Shallow Creek (${Math.round(waterDepth * 100)}cm)`, color: '#38bdf8' };
   if (mud >= grass && mud >= trail && mud >= rock && mud > 0.25) return { label: 'Wet Mud', color: '#a16236' };
   if (rock >= grass && rock >= trail) return { label: 'Rocky', color: '#94a3b8' };
   if (trail >= grass) return { label: 'Dirt Trail', color: '#d6b88d' };
@@ -108,7 +108,7 @@ async function bootstrap(): Promise<void> {
 
   const scene = new THREE.Scene();
   const horizonFogColor = new THREE.Color().setRGB(0.564, 0.602, 0.662, THREE.LinearSRGBColorSpace);
-  scene.fog = new THREE.FogExp2(horizonFogColor, 0.00145);
+  scene.fog = new THREE.FogExp2(horizonFogColor, 0.00095);
 
   const hemiLight = new THREE.HemisphereLight(0xdce9f8, 0x575245, 0.35);
   scene.add(hemiLight);
@@ -166,7 +166,14 @@ async function bootstrap(): Promise<void> {
   scene.add(waterPlane.mesh);
 
   const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
+  const minimapToggle = document.getElementById('minimap-toggle')!;
+  const fullmapOverlay = document.getElementById('fullmap-overlay')!;
+  const fullmapCard = document.getElementById('fullmap-card')!;
+  const fullmapCanvas = document.getElementById('fullmap-canvas') as HTMLCanvasElement;
+  const btnFullmapClose = document.getElementById('btn-fullmap-close')!;
+
   const minimap = new Minimap(minimapCanvas, terrain);
+  minimap.attachFullMapCanvas(fullmapCanvas);
 
   // 4. Load Instanced Trees, Boulders, 3D Grass & Trailfox 4x4 in parallel
   setProgress(58, 'Loading trees, boulders, 3D grass & Trailfox 4x4...');
@@ -226,6 +233,7 @@ async function bootstrap(): Promise<void> {
   pausePhysicsHzEl.textContent = `${qualityManager.physicsHz} Hz`;
 
   let isPaused = false;
+  let isFullMapOpen = false;
   let isBackgrounded = document.hidden;
   let isContextLost = false;
   let isPortraitBlocked = qualityManager.isMobile && window.innerHeight > window.innerWidth;
@@ -310,9 +318,48 @@ async function bootstrap(): Promise<void> {
     vehicleAudio.setPaused(isSimulationHalted());
   };
 
+  const setFullMapOpen = (open: boolean) => {
+    if (isFullMapOpen === open) return;
+    isFullMapOpen = open;
+    fullmapOverlay.classList.toggle('hidden', !open);
+    fullmapOverlay.setAttribute('aria-hidden', String(!open));
+    if (open) {
+      minimap.renderFullMap(vehicleModel.rootGroup.position, vehicleModel.rootGroup.quaternion);
+    }
+  };
+
+  minimapToggle.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+  });
+  minimapToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (isPaused) return;
+    setFullMapOpen(!isFullMapOpen);
+  });
+
+  fullmapOverlay.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+  });
+  fullmapOverlay.addEventListener('click', (e) => {
+    // Clicking/tapping outside the square map closes the viewer
+    if (e.target === fullmapOverlay) {
+      setFullMapOpen(false);
+    }
+  });
+  fullmapCard.addEventListener('click', (e) => {
+    e.stopPropagation();
+  });
+  btnFullmapClose.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setFullMapOpen(false);
+  });
+
   const setPaused = (paused: boolean) => {
     if (isPaused === paused) return;
     isPaused = paused;
+    if (paused && isFullMapOpen) {
+      setFullMapOpen(false);
+    }
 
     document.body.classList.toggle('paused', paused);
     pauseOverlay.classList.toggle('open', paused);
@@ -337,7 +384,13 @@ async function bootstrap(): Promise<void> {
 
   const actionCallbacks = {
     isPaused: () => isSimulationHalted(),
-    onTogglePause: () => setPaused(!isPaused),
+    onTogglePause: () => {
+      if (isFullMapOpen && !isPaused) {
+        setFullMapOpen(false);
+        return;
+      }
+      setPaused(!isPaused);
+    },
     onToggleLowGear: () => {
       vehicle.lowGear = !vehicle.lowGear;
       // Engaging 4L crawler automatically engages 4WD (authentic transfer case behavior)
@@ -796,8 +849,11 @@ async function bootstrap(): Promise<void> {
     hudRange.className = `dial-range mode-${rangeLabel.toLowerCase()}`;
     hudGear.textContent = vehicleAudio.gearDisplay;
 
-    // Update Unified Minimap + Zone + Surface
+    // Update Unified Minimap + Live Full Map Viewer (when open) + Zone + Surface
     minimap.update(carVisualPos, carVisualQuat);
+    if (isFullMapOpen) {
+      minimap.renderFullMap(carVisualPos, carVisualQuat);
+    }
     hudZone.textContent = describeRollingHillsZone(carVisualPos.x, carVisualPos.z, carVisualPos.y);
 
     let avgMud = 0,

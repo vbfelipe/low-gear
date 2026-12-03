@@ -27,10 +27,11 @@ export interface TeleportTarget {
 
 const TELEPORT_SPOTS: TeleportTarget[] = [
   { label: 'Spawn Clearing', x: 0, z: 0, yawDeg: 0 },
-  { label: 'North Valley Trail', x: 5, z: 36, yawDeg: -15 },
-  { label: 'Mud Puddle Hollow', x: -30, z: 28, yawDeg: -45 },
-  { label: 'East Ridge Climb', x: 58, z: 8, yawDeg: 75 },
-  { label: 'South Scenic Hills', x: 30, z: -26, yawDeg: 135 },
+  { label: 'West Mud Bog Park', x: -115, z: 105, yawDeg: -50 },
+  { label: 'East Mud Corridor', x: 175, z: 24, yawDeg: -10 },
+  { label: 'South Clay Mud Bowl', x: -48, z: -152, yawDeg: -145 },
+  { label: 'North Mud Crossing', x: -12, z: 180, yawDeg: 10 },
+  { label: 'High Rim Overlook', x: 224, z: 215, yawDeg: -135 },
 ];
 
 type HandlingPresetKey = 'trail' | 'trophy' | 'crawler' | 'rally';

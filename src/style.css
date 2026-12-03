@@ -259,6 +259,92 @@ body.paused #touch-controls {
   border-radius: 50%;
   backdrop-filter: blur(5px);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.32);
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, box-shadow 0.14s ease;
+}
+
+.minimap-wrap:hover {
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), 0 0 0 2px rgba(255, 255, 255, 0.38);
+}
+
+.minimap-wrap:active {
+  transform: scale(0.95);
+}
+
+/* =========================================================================
+   FULL MAP VIEWER OVERLAY (Centered Complete Topographic Map)
+   ========================================================================= */
+#fullmap-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--safe-top) + 12px) calc(var(--safe-right) + 12px)
+    calc(var(--safe-bottom) + 12px) calc(var(--safe-left) + 12px);
+  background: rgba(10, 14, 18, 0.32);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.fullmap-card {
+  position: relative;
+  width: min(82vh, 82vw, 540px);
+  height: min(82vh, 82vw, 540px);
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2.5px solid rgba(15, 23, 42, 0.85);
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.58), inset 0 0 0 1.5px rgba(255, 255, 255, 0.38);
+  background: #19211d;
+}
+
+#fullmap-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.fullmap-title-pill {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(14, 18, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: rgba(248, 250, 252, 0.94);
+  pointer-events: none;
+}
+
+.fullmap-close-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(15, 23, 42, 0.8);
+  background: linear-gradient(180deg, rgba(214, 222, 232, 0.56) 0%, rgba(36, 44, 56, 0.78) 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.42), 0 3px 8px rgba(0, 0, 0, 0.38);
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.fullmap-close-btn:active {
+  transform: scale(0.92);
 }
 
 #minimap-canvas {

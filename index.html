@@ -388,7 +388,7 @@
           <span id="hud-surface" class="loc-surface">Dirt Trail</span>
         </div>
       </div>
-      <div class="minimap-wrap">
+      <div id="minimap-toggle" class="minimap-wrap" role="button" tabindex="0" aria-label="Open full map" title="Tap to expand map">
         <canvas id="minimap-canvas" width="172" height="172"></canvas>
       </div>
     </div>
@@ -455,6 +455,17 @@
           <div id="hud-rpm" class="dial-rpm-num">760 RPM</div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- FULL MAP VIEWER OVERLAY (Opened by clicking/tapping the minimap) -->
+  <div id="fullmap-overlay" class="hidden" aria-hidden="true">
+    <div id="fullmap-card" class="fullmap-card">
+      <canvas id="fullmap-canvas" width="512" height="512"></canvas>
+      <div class="fullmap-title-pill">ROLLING HILLS</div>
+      <button id="btn-fullmap-close" class="fullmap-close-btn" type="button" aria-label="Close full map">
+        &times;
+      </button>
     </div>
   </div>
 

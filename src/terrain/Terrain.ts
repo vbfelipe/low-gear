@@ -4,6 +4,7 @@ import {
   DEFAULT_WATER_LEVEL,
   generateSplatmapFromHeights,
   HeightmapData,
+  MAP_BOUNDARY_MARGIN,
   SurfaceWeights,
 } from './heightmap';
 import { assetUrl } from '../config/QualityManager';
@@ -106,6 +107,7 @@ export class Terrain {
 
   private readonly world: RAPIER.World;
   private readonly groundBody: RAPIER.RigidBody;
+  private boundaryColliders: RAPIER.Collider[] = [];
   private readonly material: THREE.MeshStandardMaterial;
   private splatTexture!: THREE.DataTexture;
 
@@ -463,6 +465,10 @@ export class Terrain {
     if (this.collider) {
       this.world.removeCollider(this.collider, true);
     }
+    for (const wall of this.boundaryColliders) {
+      this.world.removeCollider(wall, false);
+    }
+    this.boundaryColliders = [];
     if (this.splatTexture) {
       this.splatTexture.dispose();
     }
@@ -550,6 +556,32 @@ export class Terrain {
       .setRestitution(0.05);
 
     this.collider = this.world.createCollider(colliderDesc, this.groundBody);
+
+    // 4 tall invisible perimeter boundary walls snugly inside all 4 map edges
+    // so the vehicle can NEVER drive off the terrain into the abyss!
+    const wallInset = Math.min(MAP_BOUNDARY_MARGIN, halfW * 0.15, halfD * 0.15);
+    const limitX = Math.max(20, halfW - wallInset);
+    const limitZ = Math.max(20, halfD - wallInset);
+    const wallHalfThick = 10;
+    const wallHalfHeight = 65;
+    const wallCenterY = 25;
+
+    const wallSpecs: Array<[number, number, number, number]> = [
+      // [hx, hz, cx, cz]
+      [wallHalfThick, limitZ + wallHalfThick * 2, limitX + wallHalfThick, 0], // +X West edge
+      [wallHalfThick, limitZ + wallHalfThick * 2, -(limitX + wallHalfThick), 0], // -X East edge
+      [limitX + wallHalfThick * 2, wallHalfThick, 0, limitZ + wallHalfThick], // +Z North edge
+      [limitX + wallHalfThick * 2, wallHalfThick, 0, -(limitZ + wallHalfThick)], // -Z South edge
+    ];
+
+    for (const [hx, hz, cx, cz] of wallSpecs) {
+      const desc = RAPIER.ColliderDesc.cuboid(hx, wallHalfHeight, hz)
+        .setTranslation(cx, wallCenterY, cz)
+        .setFriction(0.06)
+        .setRestitution(0.14);
+      this.boundaryColliders.push(this.world.createCollider(desc, this.groundBody));
+    }
+
     this.world.updateSceneQueries();
   }
 
