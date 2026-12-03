@@ -3,7 +3,7 @@
  */
 
 export const DEFAULT_WATER_LEVEL = -1.25;
-/** Strict maximum puddle depth in meters (~below the 0.365m middle of the Pajero's tires) */
+/** Strict maximum puddle depth in meters (~below the 0.365m middle of the Trailfox 4x4 tires) */
 export const MAX_PUDDLE_DEPTH = 0.26;
 
 export interface SurfaceWeights {

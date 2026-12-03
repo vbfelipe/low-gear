@@ -1,4 +1,4 @@
-import { VehicleInputState } from '../vehicle/PajeroVehicle';
+import { VehicleInputState } from '../vehicle/OffroadVehicle';
 import { TouchInputSnapshot } from '../ui/TouchControls';
 
 export interface ActionCallbacks {

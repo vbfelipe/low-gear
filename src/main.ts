@@ -10,8 +10,8 @@ import { loadTerrainTextures, Terrain } from './terrain/Terrain';
 import { WaterPlane } from './terrain/WaterPlane';
 import { FoliageSystem } from './foliage/FoliageSystem';
 import { GrassField } from './foliage/GrassField';
-import { loadPajeroModel } from './vehicle/pajeroModel';
-import { PajeroVehicle, SurfaceContactQuery } from './vehicle/PajeroVehicle';
+import { loadVehicleModel } from './vehicle/vehicleModel';
+import { OffroadVehicle, SurfaceContactQuery } from './vehicle/OffroadVehicle';
 import { InputManager } from './controls/InputManager';
 import { VehicleCamera } from './camera/VehicleCamera';
 import { TireDustSystem } from './effects/TireDustSystem';
@@ -168,12 +168,12 @@ async function bootstrap(): Promise<void> {
   const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
   const minimap = new Minimap(minimapCanvas, terrain);
 
-  // 4. Load Instanced Trees, Boulders, 3D Grass & Pajero in parallel
-  setProgress(58, 'Loading trees, boulders, 3D grass & Pajero 4WD...');
-  const [foliageSystem, pajeroModel] = await Promise.all([
+  // 4. Load Instanced Trees, Boulders, 3D Grass & Trailfox 4x4 in parallel
+  setProgress(58, 'Loading trees, boulders, 3D grass & Trailfox 4x4...');
+  const [foliageSystem, vehicleModel] = await Promise.all([
     FoliageSystem.create(renderer, world, terrain),
-    loadPajeroModel(assetUrl('models/mitsubishi_pajero.glb'), (ratio) => {
-      setProgress(62 + Math.round(ratio * 32), 'Loading Mitsubishi Pajero 4WD...');
+    loadVehicleModel(assetUrl('assets/models/offroad_4x4.glb'), (ratio) => {
+      setProgress(62 + Math.round(ratio * 32), 'Loading Trailfox 4x4...');
     }),
   ]);
   scene.add(foliageSystem.group);
@@ -181,11 +181,11 @@ async function bootstrap(): Promise<void> {
   const grassField = new GrassField();
   scene.add(grassField.mesh);
 
-  scene.add(pajeroModel.rootGroup);
+  scene.add(vehicleModel.rootGroup);
 
   const spawnGroundY = terrain.getHeightAt(0, 0);
   const spawnPos = new THREE.Vector3(0, spawnGroundY + 0.92, 0);
-  const vehicle = new PajeroVehicle(world, pajeroModel, spawnPos);
+  const vehicle = new OffroadVehicle(world, vehicleModel, spawnPos);
   grassField.forceRefresh(spawnPos, terrain);
 
   const tireParticles = new TireDustSystem();
@@ -340,7 +340,7 @@ async function bootstrap(): Promise<void> {
     onTogglePause: () => setPaused(!isPaused),
     onToggleLowGear: () => {
       vehicle.lowGear = !vehicle.lowGear;
-      // Engaging 4L crawler automatically engages 4WD (authentic Pajero Super Select transfer case)
+      // Engaging 4L crawler automatically engages 4WD (authentic transfer case behavior)
       if (vehicle.lowGear) vehicle.fourWheelDrive = true;
       vehicleAudio.playTransferClunk(vehicle.lowGear);
       syncTouchIndicators();
@@ -756,8 +756,8 @@ async function bootstrap(): Promise<void> {
     vehicle.syncVisuals(alpha);
     vehicleCamera.update(frameDt, vehicle, terrain);
 
-    const carVisualPos = pajeroModel.rootGroup.position;
-    const carVisualQuat = pajeroModel.rootGroup.quaternion;
+    const carVisualPos = vehicleModel.rootGroup.position;
+    const carVisualQuat = vehicleModel.rootGroup.quaternion;
 
     waterPlane.update(frameDt);
     grassField.update(frameDt, carVisualPos, terrain);

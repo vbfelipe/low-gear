@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WheelTelemetry } from '../vehicle/PajeroVehicle';
+import { WheelTelemetry } from '../vehicle/OffroadVehicle';
 
 type ParticleKind = 'dust' | 'mud' | 'water';
 

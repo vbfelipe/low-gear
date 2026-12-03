@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PajeroVehicle, VehicleInputState, WheelTelemetry } from '../vehicle/PajeroVehicle';
+import { OffroadVehicle, VehicleInputState, WheelTelemetry } from '../vehicle/OffroadVehicle';
 import { assetUrl } from '../config/QualityManager';
 
 export interface AudioMixConfig {
@@ -586,7 +586,7 @@ export class VehicleAudio {
    */
   public update(
     dt: number,
-    vehicle: PajeroVehicle,
+    vehicle: OffroadVehicle,
     input: VehicleInputState,
     telemetry: WheelTelemetry[]
   ): void {

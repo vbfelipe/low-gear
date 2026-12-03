@@ -130,7 +130,7 @@ function hashGrid2(ix: number, iz: number): number {
  * Car-following 3D wind-swaying grass field.
  * Uses a world-snapped toroidal grid of multi-blade slender grass patches (60x60 = 3,600 patches
  * = 50,400 individual slender tapered grass blades in a single InstancedMesh draw call!)
- * with per-blade world-space wind ripples, per-blade radial flattening under the Pajero,
+ * with per-blade world-space wind ripples, per-blade radial flattening under the Trailfox 4x4,
  * and smooth outer distance fade.
  */
 export class GrassField {
@@ -235,7 +235,7 @@ export class GrassField {
           #endif
 
           if (keepMask > 0.001) {
-            // Per-blade distance to the Pajero so individual shoots bend right under the tires!
+            // Per-blade distance to the Trailfox 4x4 so individual shoots bend right under the tires!
             vec2 toBlade = mvPosition.xz - uFocusPos.xz;
             float bladeDist = length(toBlade);
             float crush = 1.0 - smoothstep(0.95, 2.25, bladeDist);

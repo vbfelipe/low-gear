@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PajeroVehicle } from '../vehicle/PajeroVehicle';
+import { OffroadVehicle } from '../vehicle/OffroadVehicle';
 import { Terrain } from '../terrain/Terrain';
 
 export type CameraMode = 'chase' | 'suspension' | 'orbit';
@@ -80,7 +80,7 @@ export class VehicleCamera {
 
   /**
    * Updates aspect ratio and gently widens vertical FOV on narrow/square windows
-   * so the Pajero stays well-framed instead of cropping tightly at the sides.
+   * so the Trailfox 4x4 stays well-framed instead of cropping tightly at the sides.
    */
   public setAspect(aspect: number): void {
     const safeAspect = Math.max(0.45, aspect);
@@ -118,7 +118,7 @@ export class VehicleCamera {
     return 'Free Orbit';
   }
 
-  public snapBehind(vehicle: PajeroVehicle): void {
+  public snapBehind(vehicle: OffroadVehicle): void {
     this._carPos.copy(vehicle.model.rootGroup.position);
     this._carQuat.copy(vehicle.model.rootGroup.quaternion);
     this._carForward.set(0, 0, 1).applyQuaternion(this._carQuat);
@@ -137,7 +137,7 @@ export class VehicleCamera {
     this.camera.lookAt(this.smoothedLookAt);
   }
 
-  public update(dt: number, vehicle: PajeroVehicle, terrain: Terrain): void {
+  public update(dt: number, vehicle: OffroadVehicle, terrain: Terrain): void {
     this._carPos.copy(vehicle.model.rootGroup.position);
     this._carQuat.copy(vehicle.model.rootGroup.quaternion);
     this._carForward.set(0, 0, 1).applyQuaternion(this._carQuat);

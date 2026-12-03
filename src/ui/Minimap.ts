@@ -111,7 +111,7 @@ export class Minimap {
   }
 
   /**
-   * Renders the heading-up rotating circular minimap centered on the Pajero.
+   * Renders the heading-up rotating circular minimap centered on the Trailfox 4x4.
    */
   public update(carPos: THREE.Vector3, carQuat: THREE.Quaternion): void {
     const ctx = this.ctx;
@@ -161,7 +161,7 @@ export class Minimap {
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, size, size);
 
-    // Center Pajero directional chevron (pointing straight UP)
+    // Center Trailfox 4x4 directional chevron (pointing straight UP)
     ctx.save();
     ctx.translate(half, half);
     ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';

@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "optimize:foliage": "node scripts/optimize-foliage.mjs",
-    "prepare:audio": "node scripts/prepare-audio.mjs"
+    "prepare:audio": "node scripts/prepare-audio.mjs",
+    "prepare:vehicle": "node scripts/prepare-vehicle.mjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.14.0",

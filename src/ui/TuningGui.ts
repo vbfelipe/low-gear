@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import GUI from 'lil-gui';
-import { DEFAULT_PAJERO_TUNING, PajeroVehicle, VehicleTuningParams } from '../vehicle/PajeroVehicle';
+import {
+  DEFAULT_TRAILFOX_TUNING,
+  OffroadVehicle,
+  VehicleTuningParams,
+} from '../vehicle/OffroadVehicle';
 import { Terrain, TerrainRenderMode } from '../terrain/Terrain';
 import { WaterPlane } from '../terrain/WaterPlane';
 import { TireDustSystem } from '../effects/TireDustSystem';
@@ -33,7 +37,7 @@ type HandlingPresetKey = 'trail' | 'trophy' | 'crawler' | 'rally';
 
 const HANDLING_PRESETS: Record<HandlingPresetKey, Partial<VehicleTuningParams> & { lowGear?: boolean }> = {
   trail: {
-    ...DEFAULT_PAJERO_TUNING,
+    ...DEFAULT_TRAILFOX_TUNING,
     lowGear: false,
   },
   trophy: {
@@ -100,7 +104,7 @@ export class TuningGui {
   };
 
   constructor(
-    vehicle: PajeroVehicle,
+    vehicle: OffroadVehicle,
     terrain: Terrain,
     waterPlane: WaterPlane,
     foliage: FoliageSystem,
@@ -120,7 +124,7 @@ export class TuningGui {
       getPerfOverlayEnabled: () => boolean;
     }
   ) {
-    this.gui = new GUI({ title: 'Dev Tuning & Mobile QA', width: 300 });
+    this.gui = new GUI({ title: 'Trailfox 4x4 Dev Tuning', width: 300 });
     // Hidden by default during gameplay (and completely hidden on mobile unless Dev Tuning is toggled)
     this.gui.show(false);
 
@@ -264,7 +268,7 @@ export class TuningGui {
       .onChange((key: HandlingPresetKey) => {
         const p = HANDLING_PRESETS[key];
         const { lowGear, ...tuningPatch } = p;
-        Object.assign(vehicle.params, DEFAULT_PAJERO_TUNING, tuningPatch);
+        Object.assign(vehicle.params, DEFAULT_TRAILFOX_TUNING, tuningPatch);
         if (lowGear !== undefined) vehicle.lowGear = lowGear;
         vehicle.syncMassProperties();
         this.gui.controllersRecursive().forEach((c) => {

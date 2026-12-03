@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { assetUrl } from '../config/QualityManager';
 
 export type WheelId = 'FL' | 'FR' | 'RL' | 'RR';
 
@@ -19,10 +20,10 @@ export interface SplitWheelVisual {
   spinGroup: THREE.Group;
 }
 
-export interface LoadedPajeroModel {
+export interface LoadedVehicleModel {
   /** Root group synced to interpolated physics RigidBody pose */
   rootGroup: THREE.Group;
-  /** Sprung chassis visual group (body + underbody + spare wheel + trim) */
+  /** Sprung chassis visual group (body + underbody + rear spare + trim) */
   chassisGroup: THREE.Group;
   /** Ordered [FL, FR, RL, RR] */
   wheels: SplitWheelVisual[];
@@ -30,8 +31,8 @@ export interface LoadedPajeroModel {
   chassisBounds: THREE.Box3;
 }
 
-/** Real-world scale factor: raw GLB is 2.0 units long -> 2.05x = 4.10m Pajero iO 5-door */
-export const PAJERO_SCALE = 2.05;
+/** Real-world scale factor: raw GLB is 2.0 units long -> 2.05x = 4.10m compact 4x4 SUV */
+export const VEHICLE_SCALE = 2.05;
 
 /**
  * Vertical shift applied in chassis-local space so RigidBody origin (0,0,0) sits near
@@ -120,8 +121,8 @@ function buildSubGeometry(
 
 /**
  * Finds connected triangle islands (welding coincident UV-seam vertices within ~0.5mm)
- * in `wheels_low`, which in this Sketchfab Pajero GLB bundles the 4 road wheels, brake rotors,
- * calipers, rear spare wheel, axles, exhaust, wipers, license plates, and grille badge.
+ * in the wheels/hardware mesh so road wheels, brake calipers, rear spare, and underbody
+ * separate cleanly while ensuring front badge & plates stay stripped.
  */
 function extractConnectedComponents(
   geom: THREE.BufferGeometry,
@@ -144,7 +145,7 @@ function extractConnectedComponents(
     worldVerts[i * 3 + 1] = v.y;
     worldVerts[i * 3 + 2] = v.z;
 
-    const key = `${Math.round(v.x * 1000)},${Math.round(v.y * 1000)},${Math.round(v.z * 1000)}`;
+    const key = `${Math.round(worldVerts[i * 3] * 1000)},${Math.round(worldVerts[i * 3 + 1] * 1000)},${Math.round(worldVerts[i * 3 + 2] * 1000)}`;
     let c = posWeldMap.get(key);
     if (c === undefined) {
       c = i;
@@ -224,16 +225,17 @@ function extractConnectedComponents(
 }
 
 /**
- * Loads `/models/mitsubishi_pajero.glb`, scales it to real-world meters (+Z forward, +Y up),
- * separates the 4 road wheels & brake calipers into articulated suspension/steering groups,
- * and keeps the tailgate spare wheel, axles, exhaust, plates & Mitsubishi emblem on the chassis.
+ * Loads `assets/models/offroad_4x4.glb` (badge & license plates permanently stripped),
+ * scales it to real-world meters (+Z forward, +Y up), separates the 4 road wheels & brake
+ * calipers into articulated suspension/steering groups, and keeps the tailgate spare wheel,
+ * axles, exhaust, and wipers on the chassis.
  */
-export async function loadPajeroModel(
-  url = './models/mitsubishi_pajero.glb',
+export async function loadVehicleModel(
+  url = assetUrl('assets/models/offroad_4x4.glb'),
   onProgress?: (ratio: number) => void
-): Promise<LoadedPajeroModel> {
+): Promise<LoadedVehicleModel> {
   const loader = new GLTFLoader();
-  const gltf = await new Promise< Awaited<ReturnType<GLTFLoader['loadAsync']>> >((resolve, reject) => {
+  const gltf = await new Promise<Awaited<ReturnType<GLTFLoader['loadAsync']>>>((resolve, reject) => {
     loader.load(
       url,
       (loaded) => resolve(loaded),
@@ -251,15 +253,15 @@ export async function loadPajeroModel(
   // +0.0105m X shift centers the raw GLB's slightly asymmetric wheel track (±0.7377m)
   const rootScaleShift = new THREE.Matrix4()
     .makeTranslation(0.0105, CHASSIS_ORIGIN_Y_SHIFT, 0)
-    .multiply(new THREE.Matrix4().makeScale(PAJERO_SCALE, PAJERO_SCALE, PAJERO_SCALE));
+    .multiply(new THREE.Matrix4().makeScale(VEHICLE_SCALE, VEHICLE_SCALE, VEHICLE_SCALE));
 
   const invRootWorld = gltf.scene.matrixWorld.clone().invert();
 
   const rootGroup = new THREE.Group();
-  rootGroup.name = 'PajeroRoot';
+  rootGroup.name = 'TrailfoxRoot';
 
   const chassisGroup = new THREE.Group();
-  chassisGroup.name = 'PajeroSprungChassis';
+  chassisGroup.name = 'TrailfoxSprungChassis';
   rootGroup.add(chassisGroup);
 
   const chassisBounds = new THREE.Box3();
@@ -306,7 +308,7 @@ export async function loadPajeroModel(
 
       const bakedBodyGeom = buildSubGeometry(obj.geometry, allTris, meshLocalToRoot);
       const bodyMesh = new THREE.Mesh(bakedBodyGeom, mat);
-      bodyMesh.name = 'PajeroBodyShell';
+      bodyMesh.name = 'TrailfoxBodyShell';
       bodyMesh.castShadow = true;
       bodyMesh.receiveShadow = true;
       chassisGroup.add(bodyMesh);
@@ -315,15 +317,14 @@ export async function loadPajeroModel(
   });
 
   if (!wheelsMesh) {
-    throw new Error('Could not locate wheels mesh in mitsubishi_pajero.glb');
+    throw new Error('Could not locate wheels mesh in offroad_4x4.glb');
   }
 
   const wm = wheelsMesh as THREE.Mesh;
   const wheelMat = Array.isArray(wm.material) ? wm.material[0] : wm.material;
   const comps = extractConnectedComponents(wm.geometry, wheelsBakeMatrix);
 
-  // Identify the 4 road tires: circular in YZ plane (~0.73m diameter) and outboard (|x| > 0.5m).
-  // (This cleanly ignores the rear tailgate spare tire which sits near x ~ 0.14m and is flat in Z!)
+  // Identify the 4 road tires: circular in YZ plane (~0.73m diameter) and outboard (|x| > 0.48m)
   const tireComps = comps.filter(
     (c) =>
       c.size.y > 0.55 &&
@@ -333,11 +334,10 @@ export async function loadPajeroModel(
   );
 
   if (tireComps.length !== 4) {
-    throw new Error(`Expected 4 road tires in Pajero GLB, found ${tireComps.length}`);
+    throw new Error(`Expected 4 road tires in offroad_4x4.glb, found ${tireComps.length}`);
   }
 
   const classifyWheelId = (c: THREE.Vector3): WheelId => {
-    // +Z is front, +Y is up -> in right-handed space, +X is Car's LEFT, -X is Car's RIGHT
     const isFront = c.z > 0;
     const isLeft = c.x > 0;
     if (isFront && isLeft) return 'FL';
@@ -366,24 +366,27 @@ export async function loadPajeroModel(
 
   const chassisExtraTris: number[] = [];
 
-  // Assign every connected component of wheels_low to either:
-  // - a wheel's spinning hub (tire, alloy rim, brake disc/hub),
-  // - a wheel's non-spinning knuckle (brake caliper), or
-  // - the sprung chassis (spare tire, solid axles, exhaust, underbody, wipers, plates, badge).
   for (const comp of comps) {
+    const { center: c, size: s } = comp;
+
+    // Runtime safety guard: keep front badge & both license plates stripped
+    const isEmblem =
+      c.z > 1.84 && c.z < 1.98 && c.y > 0.34 && c.y < 0.52 && Math.abs(c.x) < 0.14 && s.x < 0.22;
+    const isPlate =
+      (c.z > 1.98 || c.z < -1.80) && s.z < 0.03 && s.x > 0.24 && s.x < 0.44 && s.y > 0.10;
+    if (isEmblem || isPlate) continue;
+
     let matchedSlot: { tire: TriangleComponent; spinTris: number[]; caliperTris: number[] } | null = null;
     let isCaliper = false;
 
-    // Must be compact enough to be a wheel/brake component (excludes wide axles & long underbody)
-    if (comp.size.x < 0.36 && comp.size.y < 0.82 && comp.size.z < 0.82) {
+    if (s.x < 0.36 && s.y < 0.82 && s.z < 0.82) {
       for (const slot of wheelSlots.values()) {
-        const dx = Math.abs(comp.center.x - slot.tire.center.x);
-        const dy = Math.abs(comp.center.y - slot.tire.center.y);
-        const dz = Math.abs(comp.center.z - slot.tire.center.z);
+        const dx = Math.abs(c.x - slot.tire.center.x);
+        const dy = Math.abs(c.y - slot.tire.center.y);
+        const dz = Math.abs(c.z - slot.tire.center.z);
         if (dx < 0.16 && dy < 0.12 && dz < 0.22) {
           matchedSlot = slot;
-          // Brake calipers sit ~0.13m aft of the axle center and are small (~0.19m tall)
-          if (dz > 0.08 && comp.size.y < 0.28) {
+          if (dz > 0.08 && s.y < 0.28) {
             isCaliper = true;
           }
           break;
@@ -405,7 +408,7 @@ export async function loadPajeroModel(
   if (chassisExtraTris.length > 0) {
     const extraGeom = buildSubGeometry(wm.geometry, chassisExtraTris, wheelsBakeMatrix);
     const extraMesh = new THREE.Mesh(extraGeom, wheelMat);
-    extraMesh.name = 'PajeroChassisTrimAndSpare';
+    extraMesh.name = 'TrailfoxChassisTrimAndSpare';
     extraMesh.castShadow = true;
     extraMesh.receiveShadow = true;
     chassisGroup.add(extraMesh);

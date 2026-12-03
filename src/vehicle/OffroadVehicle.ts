@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { LoadedPajeroModel, SplitWheelVisual } from './pajeroModel';
+import { LoadedVehicleModel, SplitWheelVisual } from './vehicleModel';
 import { SurfaceWeights } from '../terrain/heightmap';
 
 export interface VehicleTuningParams {
@@ -43,7 +43,7 @@ export interface VehicleTuningParams {
   mudDrag: number;
 }
 
-export const DEFAULT_PAJERO_TUNING: VehicleTuningParams = {
+export const DEFAULT_TRAILFOX_TUNING: VehicleTuningParams = {
   mass: 1460,
   comOffsetY: -0.08,
   comOffsetZ: 0.05,
@@ -133,8 +133,8 @@ interface InternalWheelState {
 const ARC_SAMPLES = [-0.45, 0.0, 0.45] as const;
 const DEFAULT_WEIGHTS: SurfaceWeights = { mud: 0, grass: 0, trail: 1, rock: 0 };
 
-export class PajeroVehicle {
-  public readonly model: LoadedPajeroModel;
+export class OffroadVehicle {
+  public readonly model: LoadedVehicleModel;
   public readonly chassisBody: RAPIER.RigidBody;
   public readonly params: VehicleTuningParams;
 
@@ -174,13 +174,13 @@ export class PajeroVehicle {
 
   constructor(
     world: RAPIER.World,
-    model: LoadedPajeroModel,
+    model: LoadedVehicleModel,
     spawnPos: THREE.Vector3,
     tuning?: Partial<VehicleTuningParams>
   ) {
     this.world = world;
     this.model = model;
-    this.params = { ...DEFAULT_PAJERO_TUNING, ...tuning };
+    this.params = { ...DEFAULT_TRAILFOX_TUNING, ...tuning };
 
     const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(spawnPos.x, spawnPos.y, spawnPos.z)
